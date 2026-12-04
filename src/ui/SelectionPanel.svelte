@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { movable } from './movable';
   import type { Game } from '../app/game';
   import { HUB, getMachine, machineOutput, type NodeId } from '../sim/factory';
   import { MACHINES, isDrill } from '../sim/machines';
@@ -36,7 +37,7 @@
 </script>
 
 {#if selected === HUB}
-  <section class="ff-panel sel">
+  <section class="ff-panel sel" use:movable={'selection'}>
     <header>
       <span class="title">Hub</span>
       <button class="close" aria-label="Close" onclick={() => game.select(null)}>×</button>
@@ -58,7 +59,7 @@
   {@const status = machineStatus(f, machine, isFocusRunning($world.timer))}
   {@const res = machineOutput(f, machine)}
   {@const fed = f.hubOutputs.includes(machine.id)}
-  <section class="ff-panel sel">
+  <section class="ff-panel sel" use:movable={'selection'}>
     <header>
       <span class="title">{def.name} #{machine.id}</span>
       <button class="close" aria-label="Close" onclick={() => game.select(null)}>×</button>

@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Inventory } from '../sim/resources';
   import { RESOURCES, RESOURCE_NAMES } from '../sim/resources';
+  import { movable } from './movable';
 
   let { inventory, onstats }: { inventory: Inventory; onstats: () => void } = $props();
 </script>
 
-<div class="bar">
+<div class="bar" use:movable={'resources'}>
   {#each RESOURCES as r (r)}
     <span class="res" title={RESOURCE_NAMES[r]}>
       <i class="icon {r}"></i>{inventory[r]}

@@ -5,6 +5,7 @@
   import { entries, RESOURCE_NAMES, type Inventory } from '../sim/resources';
   import { buildWindowRemainingMs } from '../sim/world';
   import { formatClock } from './format';
+  import { movable } from './movable';
 
   let { game }: { game: Game } = $props();
   // svelte-ignore state_referenced_locally
@@ -32,7 +33,7 @@
   }
 </script>
 
-<section class="ff-panel build">
+<section class="ff-panel build" use:movable={'build'}>
   <header>
     <button class="toggle" onclick={() => (open = !open)}>Build {open ? '▾' : '▸'}</button>
     {#if canBuild}

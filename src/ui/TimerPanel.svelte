@@ -2,6 +2,7 @@
   import type { Game } from '../app/game';
   import { LIMITS, remainingMs } from '../sim/timer';
   import { formatClock } from './format';
+  import { movable, resetPanelPositions } from './movable';
 
   let { game }: { game: Game } = $props();
   // `game` is created once in main.ts and never replaced, so capturing it is fine.
@@ -29,7 +30,7 @@
   }
 </script>
 
-<section class="panel" class:break={timer.phase === 'break'}>
+<section class="panel" class:break={timer.phase === 'break'} use:movable={'timer'}>
   <header>
     <span class="phase">{label}</span>
     <span class="sessions" title="Focus sessions completed">
@@ -101,6 +102,7 @@
             game.setPrefs({ ...$gameState.prefs, volume: Number(e.currentTarget.value) })}
         />
       </label>
+      <button onclick={resetPanelPositions}>Reset panel positions</button>
       <button
         class="reset"
         onclick={() => {

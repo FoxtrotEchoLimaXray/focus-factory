@@ -11,15 +11,29 @@ body {
 }
 
 /*
- * The factory canvas fills the space the panels leave free, so the grid is
- * never hidden behind them. Three layouts:
- *   wide (>= 900px)          panels in side columns
- *   narrow portrait (phones) panels stacked above/below the grid
- *   narrow landscape         slim side columns
+ * Wide screens (>= 900px): the grid fills the window and the panels float
+ * on top; drag a panel by its header to move it out of the way.
+ * Narrow screens: fixed layouts that leave the grid its own space
+ *   portrait   panels stacked above/below the grid
+ *   landscape  slim side columns
  */
 #factory {
   position: fixed;
-  inset: 48px 294px 0 264px;
+  inset: 0;
+}
+
+.ff-drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.ff-dragging {
+  opacity: 0.92;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.ff-dragging .ff-drag-handle {
+  cursor: grabbing;
 }
 
 #factory canvas {
