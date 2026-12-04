@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HUB, addResources, build, connect, createFactory, type Factory } from './factory';
 import { simulate } from './production';
+import { buildAt, depositCell } from './testing';
 
 function must(r: { ok: true; value: Factory } | { ok: false; reason: string }): Factory {
   if (!r.ok) throw new Error(r.reason);
@@ -112,5 +113,31 @@ describe('simulate', () => {
     expect(f).toEqual(snapshot);
     expect(simulate(f, 0).factory).toEqual(f);
     expect(simulate(f, -5).factory).toEqual(f);
+  });
+});
+
+describe('drills', () => {
+  function drillToHub(resource: 'spark' | 'coil'): Factory {
+    let f = addResources(createFactory(), { spark: 40 });
+    f = buildAt(f, 'drill', depositCell(f, resource));
+    return must(connect(f, 1, HUB));
+  }
+
+  it('mine their deposit only while drills are active', () => {
+    const f = drillToHub('spark');
+    expect(simulate(f, 600).factory.inventory.spark).toBe(0);
+    expect(simulate(f, 600, { drillsActive: true }).factory.inventory.spark).toBe(60);
+    expect(simulate(drillToHub('coil'), 600, { drillsActive: true }).factory.inventory.coil).toBe(
+      60,
+    );
+  });
+
+  it('keep progress across inactive time', () => {
+    const f = drillToHub('spark');
+    let s = simulate(f, 7, { drillsActive: true }).factory;
+    s = simulate(s, 1000).factory; // break: nothing happens
+    expect(s.inventory.spark).toBe(0);
+    s = simulate(s, 3, { drillsActive: true }).factory; // 7 + 3 = 10 s of work
+    expect(s.inventory.spark).toBe(1);
   });
 });

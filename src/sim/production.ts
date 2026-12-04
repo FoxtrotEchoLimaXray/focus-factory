@@ -1,5 +1,12 @@
-import { HUB, cloneFactory, getMachine, type Factory, type Machine } from './factory';
-import { bufferCapacity, MACHINES } from './machines';
+import {
+  HUB,
+  cloneFactory,
+  getMachine,
+  machineOutput,
+  type Factory,
+  type Machine,
+} from './factory';
+import { bufferCapacity, isDrill, MACHINES } from './machines';
 import { emptyInventory, entries, type Inventory } from './resources';
 
 /**
@@ -31,8 +38,8 @@ export function upstreamFirst(f: Factory): Machine[] {
 
 /** Push held output to the machine's destination, as much as fits. */
 function deliver(f: Factory, m: Machine, produced: Inventory): void {
-  if (m.held === 0 || m.output === null) return;
-  const res = MACHINES[m.kind].recipe.output;
+  const res = machineOutput(f, m);
+  if (m.held === 0 || m.output === null || res === null) return;
   if (m.output === HUB) {
     f.inventory[res] += m.held;
     produced[res] += m.held;
@@ -47,10 +54,18 @@ function deliver(f: Factory, m: Machine, produced: Inventory): void {
   m.held -= moved;
 }
 
-function stepMachine(f: Factory, m: Machine, fedByHub: boolean, produced: Inventory): void {
+function stepMachine(
+  f: Factory,
+  m: Machine,
+  fedByHub: boolean,
+  opts: SimOptions,
+  produced: Inventory,
+): void {
   const { recipe } = MACHINES[m.kind];
 
   deliver(f, m, produced);
+  // Drills only work during a running focus session; they keep their progress.
+  if (isDrill(m.kind) && !opts.drillsActive) return;
 
   if (fedByHub) {
     for (const [r] of entries(recipe.inputs)) {
@@ -80,6 +95,11 @@ function stepMachine(f: Factory, m: Machine, fedByHub: boolean, produced: Invent
   }
 }
 
+export interface SimOptions {
+  /** True while a focus session is running. */
+  drillsActive: boolean;
+}
+
 export interface SimResult {
   factory: Factory;
   /** Items delivered to the hub during the simulated time. */
@@ -87,7 +107,11 @@ export interface SimResult {
 }
 
 /** Run `seconds` fixed 1-second ticks. Used for live play and offline catch-up. */
-export function simulate(f: Factory, seconds: number): SimResult {
+export function simulate(
+  f: Factory,
+  seconds: number,
+  opts: SimOptions = { drillsActive: false },
+): SimResult {
   const next = cloneFactory(f);
   const produced = emptyInventory();
   const ticks = Math.max(0, Math.floor(seconds));
@@ -96,7 +120,7 @@ export function simulate(f: Factory, seconds: number): SimResult {
   const order = upstreamFirst(next);
   const hubFed = new Set(next.hubOutputs);
   for (let t = 0; t < ticks; t++) {
-    for (const m of order) stepMachine(next, m, hubFed.has(m.id), produced);
+    for (const m of order) stepMachine(next, m, hubFed.has(m.id), opts, produced);
   }
   return { factory: next, produced };
 }

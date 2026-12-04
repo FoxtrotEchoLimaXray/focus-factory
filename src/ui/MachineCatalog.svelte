@@ -26,8 +26,12 @@
           <div class="name">{def.name}</div>
           <div class="desc">{def.description}</div>
           <div class="row">
-            {list(rates.inputs)} → {rates.output}
-            {RESOURCE_NAMES[def.recipe.output]} / min
+            {#if def.recipe.output === 'deposit'}
+              → {rates.output} of its deposit / min, during focus only
+            {:else}
+              {list(rates.inputs)} → {rates.output}
+              {RESOURCE_NAMES[def.recipe.output]} / min
+            {/if}
           </div>
           <div class="row cost">Cost: {list(def.cost)}</div>
         </li>

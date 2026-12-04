@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { MACHINE_KINDS, MACHINES, ratesPerMinute, sparksForFocus } from './machines';
+import { isDrill, MACHINE_KINDS, MACHINES, ratesPerMinute, sparksForFocus } from './machines';
 
 describe('machine catalog', () => {
-  it('has five machines, none of which creates Sparks', () => {
-    // Sparks come only from focus sessions, so total output stays bounded by studying.
-    expect(MACHINE_KINDS).toHaveLength(5);
-    for (const kind of MACHINE_KINDS) expect(MACHINES[kind].recipe.output).not.toBe('spark');
+  it('has a Drill plus five converters, none of which creates Sparks', () => {
+    // Sparks come only from focus rewards and Drills (which run only during focus),
+    // so total output stays bounded by study time.
+    expect(MACHINE_KINDS).toHaveLength(6);
+    const converters = MACHINE_KINDS.filter((k) => !isDrill(k));
+    expect(converters).toHaveLength(5);
+    for (const kind of converters) expect(MACHINES[kind].recipe.output).not.toBe('spark');
+  });
+
+  it('Drills need no inputs', () => {
+    expect(isDrill('drill')).toBe(true);
+    expect(MACHINES.drill.recipe.inputs).toEqual({});
   });
 
   it('every machine has a positive cost and a sane recipe', () => {

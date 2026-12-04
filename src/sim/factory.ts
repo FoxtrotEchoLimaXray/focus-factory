@@ -1,6 +1,7 @@
 import { DEFAULT_GRID, isInside, type Cell, type GridSize } from './grid';
-import { MACHINES, type MachineKind } from './machines';
-import { emptyInventory, hasAtLeast, subtract, type Inventory } from './resources';
+import { DEFAULT_SEED, depositAt, generateDeposits, type Deposit } from './deposits';
+import { isDrill, MACHINES, type MachineKind } from './machines';
+import { emptyInventory, hasAtLeast, subtract, type Inventory, type Resource } from './resources';
 
 export const HUB = 'hub' as const;
 export type NodeId = number | typeof HUB;
@@ -22,6 +23,7 @@ export interface Machine {
 export interface Factory {
   grid: GridSize;
   hubCell: Cell;
+  deposits: Deposit[];
   inventory: Inventory;
   machines: Machine[];
   /** Machine ids the hub feeds from its inventory. */
@@ -31,10 +33,12 @@ export interface Factory {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 
-export function createFactory(grid: GridSize = DEFAULT_GRID): Factory {
+export function createFactory(grid: GridSize = DEFAULT_GRID, seed = DEFAULT_SEED): Factory {
+  const hubCell = { col: Math.floor((grid.cols - 1) / 2), row: Math.floor((grid.rows - 1) / 2) };
   return {
     grid,
-    hubCell: { col: Math.floor((grid.cols - 1) / 2), row: Math.floor((grid.rows - 1) / 2) },
+    hubCell,
+    deposits: generateDeposits(grid, hubCell, seed),
     inventory: emptyInventory(),
     machines: [],
     hubOutputs: [],
@@ -54,6 +58,12 @@ function sameCell(a: Cell, b: Cell): boolean {
   return a.col === b.col && a.row === b.row;
 }
 
+/** The resource a machine produces; for a Drill, the deposit under it. */
+export function machineOutput(f: Factory, m: Machine): Resource | null {
+  const out = MACHINES[m.kind].recipe.output;
+  return out === 'deposit' ? (depositAt(f.deposits, m.cell)?.resource ?? null) : out;
+}
+
 export function isCellFree(f: Factory, cell: Cell): boolean {
   return (
     isInside(f.grid, cell) &&
@@ -68,6 +78,9 @@ export function canAfford(f: Factory, kind: MachineKind): boolean {
 
 export function build(f: Factory, kind: MachineKind, cell: Cell): Result<Factory> {
   if (!isCellFree(f, cell)) return { ok: false, reason: 'That tile is not free.' };
+  if (isDrill(kind) && !depositAt(f.deposits, cell)) {
+    return { ok: false, reason: 'Drills must sit on a deposit.' };
+  }
   if (!canAfford(f, kind)) return { ok: false, reason: 'Not enough resources.' };
   const next = cloneFactory(f);
   next.inventory = subtract(next.inventory, MACHINES[kind].cost);
@@ -117,8 +130,8 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
   if (to !== HUB) {
     const dst = getMachine(f, to);
     if (!dst) return { ok: false, reason: 'Unknown target.' };
-    const res = MACHINES[src.kind].recipe.output;
-    if (!MACHINES[dst.kind].recipe.inputs[res]) {
+    const res = machineOutput(f, src);
+    if (!res || !MACHINES[dst.kind].recipe.inputs[res]) {
       return { ok: false, reason: `${MACHINES[dst.kind].name} does not use that resource.` };
     }
     if (reaches(f, to, from)) return { ok: false, reason: 'That link would make a loop.' };

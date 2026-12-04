@@ -8,6 +8,7 @@ import {
   type Factory,
   type Result,
 } from './factory';
+import { buildAt, depositCell, plainCell, richFactory } from './testing';
 
 function ok<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(r.reason);
@@ -90,5 +91,32 @@ describe('connect', () => {
     expect(connect(f, 1, 42).ok).toBe(false);
     expect(connect(f, 42, 1).ok).toBe(false);
     expect(connect(f, HUB, HUB).ok).toBe(false);
+  });
+});
+
+describe('drills and deposits', () => {
+  it('a new factory has deposits', () => {
+    const f = createFactory();
+    expect(f.deposits.some((d) => d.resource === 'spark')).toBe(true);
+    expect(f.deposits.some((d) => d.resource === 'coil')).toBe(true);
+  });
+
+  it('drills must sit on a deposit; other machines may go anywhere free', () => {
+    const f = richFactory();
+    expect(build(f, 'drill', plainCell(f))).toEqual({
+      ok: false,
+      reason: 'Drills must sit on a deposit.',
+    });
+    expect(build(f, 'drill', depositCell(f, 'spark')).ok).toBe(true);
+    expect(build(f, 'coiler', depositCell(f, 'spark')).ok).toBe(true);
+  });
+
+  it('a drill outputs its deposit resource for linking purposes', () => {
+    let f = richFactory();
+    f = buildAt(f, 'drill', depositCell(f, 'coil')); // 1: mines coils
+    f = buildAt(f, 'drill', depositCell(f, 'spark')); // 2: mines sparks
+    f = buildAt(f, 'crucible', plainCell(f)); // 3: uses coils
+    expect(connect(f, 1, 3).ok).toBe(true);
+    expect(connect(f, 2, 3).ok).toBe(false);
   });
 });

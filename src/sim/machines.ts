@@ -1,11 +1,14 @@
 import type { Inventory, Resource } from './resources';
 
-export const MACHINE_KINDS = ['coiler', 'twister', 'fuser', 'crucible', 'kiln'] as const;
+export const MACHINE_KINDS = ['drill', 'coiler', 'twister', 'fuser', 'crucible', 'kiln'] as const;
 export type MachineKind = (typeof MACHINE_KINDS)[number];
+
+/** 'deposit' = whatever resource lies under the machine (Drills). */
+export type RecipeOutput = Resource | 'deposit';
 
 export interface Recipe {
   inputs: Partial<Inventory>;
-  output: Resource;
+  output: RecipeOutput;
   outputAmount: number;
   /** Seconds (= sim ticks) per craft. */
   seconds: number;
@@ -21,6 +24,13 @@ export interface MachineDef {
 
 /** All balance numbers live here. */
 export const MACHINES: Record<MachineKind, MachineDef> = {
+  drill: {
+    kind: 'drill',
+    name: 'Drill',
+    description: 'Mines the deposit under it, but only while a focus session is running.',
+    recipe: { inputs: {}, output: 'deposit', outputAmount: 1, seconds: 10 },
+    cost: { spark: 40 },
+  },
   coiler: {
     kind: 'coiler',
     name: 'Coiler',
@@ -57,6 +67,10 @@ export const MACHINES: Record<MachineKind, MachineDef> = {
     cost: { coil: 50, core: 15 },
   },
 };
+
+export function isDrill(kind: MachineKind): boolean {
+  return MACHINES[kind].recipe.output === 'deposit';
+}
 
 /** Sparks granted per minute of completed focus (25 min -> 100 Sparks). */
 export const SPARKS_PER_FOCUS_MINUTE = 4;

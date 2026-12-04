@@ -1,0 +1,110 @@
+/**
+ * The whole game state and how it moves through time. Pure functions only.
+ *
+ * Timer events split the timeline into segments so the factory sees each
+ * moment correctly: drills mine only while focus runs, and a focus reward
+ * lands at the moment the session ended, even if we're catching up hours
+ * later. Live play and offline catch-up both go through advanceWorld().
+ */
+import { addResources, createFactory, type Factory } from './factory';
+import { sparksForFocus } from './machines';
+import { simulate } from './production';
+import {
+  advance,
+  applySettings,
+  createTimer,
+  DEFAULT_TIMER_SETTINGS,
+  dispatch,
+  sanitizeSettings,
+  type TimerCommand,
+  type TimerEvent,
+  type TimerSettings,
+  type TimerState,
+} from './timer';
+
+export interface World {
+  settings: TimerSettings;
+  timer: TimerState;
+  factory: Factory;
+  completedFocusSessions: number;
+  /** Timestamp up to which the factory has been simulated, in whole seconds. */
+  simulatedUntil: number;
+}
+
+export interface WorldResult {
+  world: World;
+  events: TimerEvent[];
+}
+
+export const TICK_MS = 1000;
+
+export function createWorld(now: number, settings = DEFAULT_TIMER_SETTINGS): World {
+  return {
+    settings,
+    timer: createTimer(settings),
+    factory: createFactory(),
+    completedFocusSessions: 0,
+    simulatedUntil: now,
+  };
+}
+
+export function isFocusRunning(t: TimerState): boolean {
+  return t.phase === 'focus' && t.status === 'running';
+}
+
+/** Run the factory for every whole second between simulatedUntil and `until`. */
+function runFactory(w: World, until: number, drillsActive: boolean): World {
+  const seconds = Math.floor((until - w.simulatedUntil) / TICK_MS);
+  if (seconds <= 0) return w;
+  return {
+    ...w,
+    factory: simulate(w.factory, seconds, { drillsActive }).factory,
+    simulatedUntil: w.simulatedUntil + seconds * TICK_MS,
+  };
+}
+
+function applyEvent(w: World, e: TimerEvent): World {
+  if (e.type !== 'focusCompleted') return w;
+  return {
+    ...w,
+    completedFocusSessions: w.completedFocusSessions + 1,
+    factory: addResources(w.factory, { spark: sparksForFocus(e.durationMs) }),
+  };
+}
+
+/** Bring the timer and the factory up to `now`. */
+export function advanceWorld(w: World, now: number): WorldResult {
+  // If the clock went backwards, don't simulate; restart from the new time.
+  let world = now < w.simulatedUntil ? { ...w, simulatedUntil: now } : w;
+
+  // Before the first event the timer is as it was; every timer event leads
+  // out of a running focus (focus never starts by itself), so after it drills stop.
+  let drillsActive = isFocusRunning(world.timer);
+  const { state, events } = advance(world.timer, world.settings, now);
+  world = { ...world, timer: state };
+
+  for (const e of events) {
+    world = applyEvent(runFactory(world, e.at, drillsActive), e);
+    drillsActive = false;
+  }
+  return { world: runFactory(world, now, drillsActive), events };
+}
+
+/** Catch up to `now`, then apply a player command (start/pause/reset/skip). */
+export function commandWorld(w: World, cmd: TimerCommand, now: number): WorldResult {
+  const caughtUp = advanceWorld(w, now);
+  const { state, events } = dispatch(caughtUp.world.timer, caughtUp.world.settings, cmd, now);
+  return {
+    world: { ...caughtUp.world, timer: state },
+    events: [...caughtUp.events, ...events],
+  };
+}
+
+export function setWorldSettings(w: World, settings: TimerSettings): World {
+  const s = sanitizeSettings(settings);
+  return { ...w, settings: s, timer: applySettings(w.timer, s) };
+}
+
+export function updateFactory(w: World, factory: Factory): World {
+  return { ...w, factory };
+}
