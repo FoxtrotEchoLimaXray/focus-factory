@@ -3,6 +3,7 @@ import {
   connect,
   disconnect,
   build,
+  expandLand,
   moveMachine,
   removeMachine,
   type Factory,
@@ -165,6 +166,10 @@ export class Game {
 
   disconnect(from: NodeId, to: NodeId): Result<World> {
     return this.changeFactory((f) => disconnect(f, from, to));
+  }
+
+  expandLand(): Result<World> {
+    return this.changeFactory(expandLand);
   }
 
   private changeFactory(action: (f: Factory) => Result<Factory>): Result<World> {

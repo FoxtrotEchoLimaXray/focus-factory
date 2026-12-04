@@ -1,4 +1,13 @@
-import { DEFAULT_GRID, isInside, type Cell, type GridSize } from './grid';
+import {
+  DEFAULT_GRID,
+  growRect,
+  inRect,
+  isInside,
+  sameRect,
+  type Cell,
+  type GridSize,
+  type Rect,
+} from './grid';
 import { DEFAULT_SEED, depositAt, generateDeposits, type Deposit } from './deposits';
 import { isDrill, MACHINES, type MachineKind } from './machines';
 import { emptyInventory, hasAtLeast, subtract, type Inventory, type Resource } from './resources';
@@ -23,6 +32,10 @@ export interface Machine {
 export interface Factory {
   grid: GridSize;
   hubCell: Cell;
+  /** The tiles the player owns and can build on. */
+  land: Rect;
+  /** Expansions bought so far (indexes LAND_COSTS). */
+  landLevel: number;
   deposits: Deposit[];
   inventory: Inventory;
   machines: Machine[];
@@ -33,12 +46,36 @@ export interface Factory {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 
+/** Starting land: an 8x6 plot around the hub. */
+export const START_LAND = { cols: 8, rows: 6 };
+
+/** Cost of each land expansion, in order. Each adds a ring of tiles. */
+export const LAND_COSTS: Partial<Inventory>[] = [
+  { spark: 50 },
+  { spark: 80, coil: 15 },
+  { coil: 30, core: 5 },
+  { coil: 50, core: 15 },
+  { core: 40 },
+  { core: 70 },
+];
+
+export function startLand(grid: GridSize, hubCell: Cell): Rect {
+  const cols = Math.min(grid.cols, START_LAND.cols);
+  const rows = Math.min(grid.rows, START_LAND.rows);
+  const col = Math.min(grid.cols - cols, Math.max(0, hubCell.col - Math.floor((cols - 1) / 2)));
+  const row = Math.min(grid.rows - rows, Math.max(0, hubCell.row - Math.floor((rows - 1) / 2)));
+  return { col, row, cols, rows };
+}
+
 export function createFactory(grid: GridSize = DEFAULT_GRID, seed = DEFAULT_SEED): Factory {
   const hubCell = { col: Math.floor((grid.cols - 1) / 2), row: Math.floor((grid.rows - 1) / 2) };
+  const land = startLand(grid, hubCell);
   return {
     grid,
     hubCell,
-    deposits: generateDeposits(grid, hubCell, seed),
+    land,
+    landLevel: 0,
+    deposits: generateDeposits(grid, hubCell, seed, land),
     inventory: emptyInventory(),
     machines: [],
     hubOutputs: [],
@@ -67,6 +104,7 @@ export function machineOutput(f: Factory, m: Machine): Resource | null {
 export function isCellFree(f: Factory, cell: Cell): boolean {
   return (
     isInside(f.grid, cell) &&
+    inRect(f.land, cell) &&
     !sameCell(cell, f.hubCell) &&
     !f.machines.some((m) => sameCell(m.cell, cell))
   );
@@ -106,8 +144,17 @@ export function canAfford(f: Factory, kind: MachineKind): boolean {
   return hasAtLeast(f.inventory, MACHINES[kind].cost);
 }
 
+export const NOT_YOUR_LAND = "That land isn't yours yet. Expand it from the Build panel.";
+
+/** Why a machine can't go on `cell`, or null if it can. */
+function placementProblem(f: Factory, cell: Cell): string | null {
+  if (isInside(f.grid, cell) && !inRect(f.land, cell)) return NOT_YOUR_LAND;
+  return isCellFree(f, cell) ? null : 'That tile is not free.';
+}
+
 export function build(f: Factory, kind: MachineKind, cell: Cell): Result<Factory> {
-  if (!isCellFree(f, cell)) return { ok: false, reason: 'That tile is not free.' };
+  const problem = placementProblem(f, cell);
+  if (problem) return { ok: false, reason: problem };
   if (isDrill(kind) && !depositAt(f.deposits, cell)) {
     return { ok: false, reason: 'Drills must sit on a deposit.' };
   }
@@ -227,7 +274,8 @@ export function moveMachine(f: Factory, id: number, cell: Cell): Result<Factory>
   const m = getMachine(f, id);
   if (!m) return { ok: false, reason: 'Unknown machine.' };
   if (sameCell(m.cell, cell)) return { ok: true, value: f };
-  if (!isCellFree(f, cell)) return { ok: false, reason: 'That tile is not free.' };
+  const problem = placementProblem(f, cell);
+  if (problem) return { ok: false, reason: problem };
   if (isDrill(m.kind) && !depositAt(f.deposits, cell)) {
     return { ok: false, reason: 'Drills must sit on a deposit.' };
   }
@@ -258,6 +306,25 @@ export function removeMachine(f: Factory, id: number): Result<Factory> {
   next.hubOutputs = next.hubOutputs.filter((x) => x !== id);
   for (const other of next.machines) if (other.output === id) other.output = null;
   return { ok: true, value: next };
+}
+
+/** The next expansion, or null when all land is owned. */
+export function nextExpansion(f: Factory): { land: Rect; cost: Partial<Inventory> } | null {
+  const land = growRect(f.land, f.grid);
+  if (sameRect(land, f.land)) return null;
+  const cost = LAND_COSTS[Math.min(f.landLevel, LAND_COSTS.length - 1)];
+  return { land, cost };
+}
+
+export function expandLand(f: Factory): Result<Factory> {
+  const next = nextExpansion(f);
+  if (!next) return { ok: false, reason: 'All land is already yours.' };
+  if (!hasAtLeast(f.inventory, next.cost)) return { ok: false, reason: 'Not enough resources.' };
+  const out = cloneFactory(f);
+  out.inventory = subtract(out.inventory, next.cost);
+  out.land = next.land;
+  out.landLevel += 1;
+  return { ok: true, value: out };
 }
 
 /** What occupies a tile: the hub, a machine id, or nothing. */

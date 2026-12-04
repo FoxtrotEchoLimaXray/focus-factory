@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HUB, addResources, build, connect, createFactory, type Factory } from './factory';
 import { machineStatus, simulate } from './production';
-import { buildAt, depositCell, at } from './testing';
+import { at, buildAt, depositCell, withDeposit } from './testing';
 
 function must(r: { ok: true; value: Factory } | { ok: false; reason: string }): Factory {
   if (!r.ok) throw new Error(r.reason);
@@ -118,8 +118,8 @@ describe('simulate', () => {
 
 describe('drills', () => {
   function drillToHub(resource: 'spark' | 'coil'): Factory {
-    let f = addResources(createFactory(), { spark: 40 });
-    f = buildAt(f, 'drill', depositCell(f, resource));
+    let f = withDeposit(addResources(createFactory(), { spark: 40 }), resource, at(2, 0));
+    f = buildAt(f, 'drill', at(2, 0));
     return must(connect(f, 1, HUB));
   }
 

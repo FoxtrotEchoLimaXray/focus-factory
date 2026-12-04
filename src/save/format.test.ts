@@ -92,13 +92,14 @@ describe('loading an older save (v1, milestone 3)', () => {
     expect(w.completedFocusSessions).toBe(2);
   });
 
-  it('adds the fields introduced in v2 and v3', () => {
+  it('adds the fields introduced in later versions', () => {
     if (r.status !== 'ok') throw new Error(r.status);
     expect(r.world.buildWindowEnd).toBeNull();
     expect(r.world.factory.deposits).toEqual(
       generateDeposits({ cols: 16, rows: 12 }, { col: 7, row: 5 }, DEFAULT_SEED),
     );
     expect(r.world.stats).toEqual(emptyStats());
+    expect(r.world.factory.land).toEqual({ col: 0, row: 0, cols: 16, rows: 12 });
   });
 
   it('round-trips after upgrading', () => {
@@ -156,6 +157,19 @@ describe('loading an older save (v3, before Pomodoro sets)', () => {
     expect(r.world.timer).toEqual(sampleWorld().timer);
     expect(r.world.stats.setsCompleted).toBe(0);
     expect(r.world.factory).toEqual(sampleWorld().factory);
+  });
+});
+
+describe('loading an older save (v4, before land expansion)', () => {
+  it('keeps the whole map owned', () => {
+    const w = structuredClone(sampleWorld()) as unknown as Record<string, Record<string, unknown>>;
+    delete w.factory.land;
+    delete w.factory.landLevel;
+    const r = deserialize(JSON.stringify({ version: 4, savedAt: T0, world: w }));
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.migratedFrom).toBe(4);
+    expect(r.world.factory.land).toEqual({ col: 0, row: 0, cols: 20, rows: 14 });
+    expect(r.world.factory.landLevel).toBe(0);
   });
 });
 

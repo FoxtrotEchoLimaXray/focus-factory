@@ -11,7 +11,7 @@ import {
   type NodeId,
 } from '../sim/factory';
 import { depositAt } from '../sim/deposits';
-import { fitTileSize, isInside, type Cell } from '../sim/grid';
+import { fitTileSize, growRect, inRect, isInside, type Cell } from '../sim/grid';
 import { canAfford } from '../sim/factory';
 import { isDrill, MACHINES, type MachineKind } from '../sim/machines';
 import { machineStatus } from '../sim/production';
@@ -104,7 +104,7 @@ export class FactoryView {
 
   private staticKey(): string {
     const f = this.state.factory;
-    return JSON.stringify([f.grid, f.hubCell, f.deposits]);
+    return JSON.stringify([f.grid, f.hubCell, f.deposits, f.land]);
   }
 
   private cellAt(e: FederatedPointerEvent): Cell | null {
@@ -128,13 +128,15 @@ export class FactoryView {
     return id === HUB ? f.hubCell : (getMachine(f, id)?.cell ?? null);
   }
 
+  /** Frame the owned land plus one ring of locked land, so early plots look big. */
   private layout(): void {
-    const { grid } = this.state.factory;
+    const { grid, land } = this.state.factory;
+    const view = growRect(land, grid, 1);
     const { width, height } = this.app.screen;
-    this.tile = fitTileSize(grid, width, height);
+    this.tile = fitTileSize(view, width, height);
     this.world.position.set(
-      Math.floor((width - this.tile * grid.cols) / 2),
-      Math.floor((height - this.tile * grid.rows) / 2),
+      Math.floor((width - this.tile * view.cols) / 2 - view.col * this.tile),
+      Math.floor((height - this.tile * view.rows) / 2 - view.row * this.tile),
     );
     this.world.hitArea = new Rectangle(0, 0, this.tile * grid.cols, this.tile * grid.rows);
     this.drawFloor();
@@ -166,6 +168,22 @@ export class FactoryView {
     for (let c = 0; c <= cols; c++) g.moveTo(c * t, 0).lineTo(c * t, rows * t);
     for (let r = 0; r <= rows; r++) g.moveTo(0, r * t).lineTo(cols * t, r * t);
     g.stroke({ width: 1, color: COLORS.line, pixelLine: true });
+
+    // Land you don't own yet: darkened, deposits still visible as a teaser
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!inRect(f.land, { col: c, row: r })) {
+          g.rect(c * t, r * t, t, t).fill({ color: 0x0b0c10, alpha: 0.6 });
+        }
+      }
+    }
+    if (f.land.cols < cols || f.land.rows < rows) {
+      g.rect(f.land.col * t, f.land.row * t, f.land.cols * t, f.land.rows * t).stroke({
+        width: 2,
+        color: COLORS.accent,
+        alpha: 0.5,
+      });
+    }
 
     drawHub(g, f.hubCell.col * t, f.hubCell.row * t, t);
   }

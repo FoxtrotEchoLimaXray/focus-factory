@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addResources, build, connect, HUB } from './factory';
 import { DEFAULT_TIMER_SETTINGS } from './timer';
-import { buildAt, depositCell, must, plainCell, at } from './testing';
+import { at, buildAt, depositCell, must, plainCell, unlockAll } from './testing';
 import {
   advanceWorld,
   BUILD_LOCKED,
@@ -174,7 +174,7 @@ describe('catchUp (offline progress)', () => {
 
   it('handles 8 hours of a 40-machine factory quickly', () => {
     const w0 = busyFactory();
-    let f = w0.factory;
+    let f = unlockAll(w0.factory);
     for (let i = 0; i < 39; i++) {
       f = buildAt(addResources(f, { spark: 20 }), 'coiler', plainCell(f));
       f = must(connect(f, HUB, f.nextId - 1));

@@ -8,8 +8,19 @@ export function must<T>(r: Result<T>): T {
   return r.value;
 }
 
+/** Own the whole map (tests that don't care about land). */
+export function unlockAll(f: Factory): Factory {
+  return { ...f, land: { col: 0, row: 0, cols: f.grid.cols, rows: f.grid.rows } };
+}
+
+/** Put a deposit exactly where a test needs it. */
+export function withDeposit(f: Factory, resource: Resource, cell: Cell): Factory {
+  const others = f.deposits.filter((d) => d.cell.col !== cell.col || d.cell.row !== cell.row);
+  return { ...f, deposits: [...others, { cell, resource }] };
+}
+
 export function richFactory(): Factory {
-  return addResources(createFactory(), { spark: 1000, coil: 1000, core: 1000 });
+  return unlockAll(addResources(createFactory(), { spark: 1000, coil: 1000, core: 1000 }));
 }
 
 /** The hub of a default new factory; tests place machines relative to it. */

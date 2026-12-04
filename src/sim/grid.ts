@@ -10,7 +10,37 @@ export interface Cell {
   row: number;
 }
 
-export const DEFAULT_GRID: GridSize = { cols: 16, rows: 12 };
+export const DEFAULT_GRID: GridSize = { cols: 20, rows: 14 };
+
+/** A rectangle of tiles. */
+export interface Rect {
+  col: number;
+  row: number;
+  cols: number;
+  rows: number;
+}
+
+export function inRect(r: Rect, cell: Cell): boolean {
+  return (
+    cell.col >= r.col && cell.row >= r.row && cell.col < r.col + r.cols && cell.row < r.row + r.rows
+  );
+}
+
+/** Grow a rectangle by `n` tiles on every side, clamped to the grid. */
+export function growRect(r: Rect, grid: GridSize, n = 1): Rect {
+  const col = Math.max(0, r.col - n);
+  const row = Math.max(0, r.row - n);
+  return {
+    col,
+    row,
+    cols: Math.min(grid.cols, r.col + r.cols + n) - col,
+    rows: Math.min(grid.rows, r.row + r.rows + n) - row,
+  };
+}
+
+export function sameRect(a: Rect, b: Rect): boolean {
+  return a.col === b.col && a.row === b.row && a.cols === b.cols && a.rows === b.rows;
+}
 
 export function isInside(grid: GridSize, cell: Cell): boolean {
   return cell.col >= 0 && cell.row >= 0 && cell.col < grid.cols && cell.row < grid.rows;

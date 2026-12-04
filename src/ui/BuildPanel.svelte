@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Game } from '../app/game';
-  import { canAfford } from '../sim/factory';
+  import { canAfford, LAND_COSTS, nextExpansion } from '../sim/factory';
+  import { hasAtLeast } from '../sim/resources';
   import { MACHINE_KINDS, MACHINES, ratesPerMinute, type MachineKind } from '../sim/machines';
   import { entries, RESOURCE_NAMES, type Inventory } from '../sim/resources';
   import { buildWindowRemainingMs } from '../sim/world';
@@ -20,6 +21,10 @@
   const remaining = $derived(buildWindowRemainingMs($world, $now));
   const canBuild = $derived(remaining > 0);
   const placing = $derived($ui.mode.type === 'place' ? $ui.mode.kind : null);
+  const expansion = $derived(nextExpansion($world.factory));
+  const canExpand = $derived(
+    canBuild && expansion !== null && hasAtLeast($world.factory.inventory, expansion.cost),
+  );
 
   function list(inv: Partial<Inventory>): string {
     return entries(inv)
@@ -57,6 +62,24 @@
         <button onclick={() => game.setMode({ type: 'select' })}>Cancel (Esc)</button>
       </p>
     {/if}
+    <div class="land">
+      {#if expansion}
+        <button
+          class="item"
+          disabled={!canExpand}
+          title={!canBuild ? 'Build window is closed' : canExpand ? '' : 'Not enough resources'}
+          onclick={() => game.expandLand()}
+        >
+          <span class="name">
+            Expand land ({$world.factory.landLevel + 1}/{LAND_COSTS.length})
+          </span>
+          <span class="muted">Adds a ring of tiles around your plot.</span>
+          <span class="cost">Cost: {list(expansion.cost)}</span>
+        </button>
+      {:else}
+        <p class="muted">All land is yours.</p>
+      {/if}
+    </div>
     <ul>
       {#each MACHINE_KINDS as kind (kind)}
         {@const def = MACHINES[kind]}
@@ -135,6 +158,9 @@
     display: grid;
     gap: 2px;
     text-align: left;
+  }
+  .land {
+    margin-top: 8px;
   }
   .name {
     font-size: 13px;

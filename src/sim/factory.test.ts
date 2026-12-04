@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   HUB,
+  LAND_COSTS,
+  NOT_YOUR_LAND,
   addResources,
+  expandLand,
+  nextExpansion,
   inLinkRange,
   tileDistance,
   build,
@@ -14,6 +18,7 @@ import {
   type Factory,
   type Result,
 } from './factory';
+import { inRect } from './grid';
 import { at, buildAt, depositCell, freeCellNear, plainCell, richFactory } from './testing';
 
 function ok<T>(r: Result<T>): T {
@@ -22,7 +27,7 @@ function ok<T>(r: Result<T>): T {
 }
 
 function rich(): Factory {
-  return addResources(createFactory(), { spark: 1000, coil: 1000, core: 1000 });
+  return richFactory();
 }
 
 describe('build', () => {
@@ -250,5 +255,52 @@ describe('belt range', () => {
     expect(f.machines[0].output).toBeNull(); // coiler -> fuser: 5 > 4
     expect(f.machines[1].output).toBeNull(); // fuser -> hub: 6 > 5
     expect(f.hubOutputs).toEqual([1]); // hub -> fuser dropped, hub -> coiler kept
+  });
+});
+
+describe('land', () => {
+  it('a new factory owns an 8x6 plot around the hub on a 20x14 map', () => {
+    const f = createFactory();
+    expect(f.grid).toEqual({ cols: 20, rows: 14 });
+    expect(f.land).toMatchObject({ cols: 8, rows: 6 });
+    expect(inRect(f.land, f.hubCell)).toBe(true);
+    expect(f.landLevel).toBe(0);
+  });
+
+  it('building or moving outside your land is refused with an explanation', () => {
+    const f = addResources(createFactory(), { spark: 100 });
+    const outside = { col: 0, row: 0 };
+    expect(build(f, 'coiler', outside)).toEqual({ ok: false, reason: NOT_YOUR_LAND });
+    const g = buildAt(f, 'coiler', at(1, 1));
+    expect(moveMachine(g, 1, outside)).toEqual({ ok: false, reason: NOT_YOUR_LAND });
+  });
+
+  it('expanding pays the cost and adds a ring of tiles', () => {
+    const f = addResources(createFactory(), { spark: 60 });
+    const before = f.land;
+    const g = ok(expandLand(f));
+    expect(g.inventory.spark).toBe(10);
+    expect(g.land).toEqual({
+      col: before.col - 1,
+      row: before.row - 1,
+      cols: before.cols + 2,
+      rows: before.rows + 2,
+    });
+    expect(g.landLevel).toBe(1);
+    expect(expandLand(g)).toEqual({ ok: false, reason: 'Not enough resources.' });
+  });
+
+  it('six expansions own the whole map, then there is nothing left to buy', () => {
+    let f = richFactory();
+    f = { ...f, land: createFactory().land, landLevel: 0 };
+    for (let i = 0; i < LAND_COSTS.length; i++) f = ok(expandLand(f));
+    expect(f.land).toEqual({ col: 0, row: 0, cols: 20, rows: 14 });
+    expect(nextExpansion(f)).toBeNull();
+    expect(expandLand(f)).toEqual({ ok: false, reason: 'All land is already yours.' });
+  });
+
+  it('costs escalate from Sparks to Coils to Cores', () => {
+    expect(LAND_COSTS[0]).toEqual({ spark: 50 });
+    expect(LAND_COSTS.at(-1)).toEqual({ core: 70 });
   });
 });

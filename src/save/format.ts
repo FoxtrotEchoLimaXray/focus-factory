@@ -6,6 +6,7 @@
  *   v3  adds world.stats, world.prefs and world.lastReward
  *   v4  Pomodoro sets: settings.longBreakMinutes/sessionsPerSet,
  *       timer.longBreak/setProgress, stats.setsCompleted, lastReward.setBonus
+ *   v5  land: factory.land and factory.landLevel (older maps are fully owned)
  *
  * To change the format: bump SAVE_VERSION, add a migration from the previous
  * version, and add a test that loads a save of the previous version.
@@ -16,7 +17,7 @@ import { RESOURCES } from '../sim/resources';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_PREFS, type World } from '../sim/world';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export interface SaveFile {
   version: number;
@@ -79,6 +80,24 @@ const migrations: Record<number, (save: Json) => Json> = {
         timer: { ...(world.timer as Json), longBreak: false, setProgress: 0 },
         stats: { ...(world.stats as Json), setsCompleted: 0 },
         lastReward: lastReward && { ...lastReward, setBonus: false },
+      },
+    };
+  },
+  4: (save) => {
+    const world = save.world as Json;
+    const factory = world.factory as Json;
+    const grid = factory.grid as { cols: number; rows: number };
+    return {
+      ...save,
+      version: 5,
+      world: {
+        ...world,
+        // Maps from before land expansion stay fully owned: nobody loses tiles.
+        factory: {
+          ...factory,
+          land: { col: 0, row: 0, cols: grid.cols, rows: grid.rows },
+          landLevel: 0,
+        },
       },
     };
   },
@@ -195,6 +214,9 @@ function isWorld(x: unknown): x is World {
     isInt(factory.grid.cols) &&
     isInt(factory.grid.rows) &&
     isCell(factory.hubCell) &&
+    isObj(factory.land) &&
+    [factory.land.col, factory.land.row, factory.land.cols, factory.land.rows].every(isInt) &&
+    isInt(factory.landLevel) &&
     Array.isArray(factory.deposits) &&
     factory.deposits.every(
       (d) => isObj(d) && isCell(d.cell) && RESOURCES.includes(d.resource as never),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GRID, isInside } from './grid';
+import { DEFAULT_GRID, inRect, isInside } from './grid';
 import { DEFAULT_SEED, DEPOSIT_PLAN, depositAt, generateDeposits } from './deposits';
 import { createFactory, HUB_LINK_RANGE, tileDistance } from './factory';
 
@@ -14,10 +14,20 @@ describe('generateDeposits', () => {
   });
 
   it('places the planned amount of each resource', () => {
-    for (const { resource, patches, size } of DEPOSIT_PLAN) {
+    for (const resource of ['spark', 'coil'] as const) {
+      const plans = DEPOSIT_PLAN.filter((p) => p.resource === resource);
       const n = deposits.filter((d) => d.resource === resource).length;
-      expect(n).toBeGreaterThanOrEqual(patches); // at least one tile per patch
-      expect(n).toBeLessThanOrEqual(patches * size);
+      expect(n).toBeGreaterThanOrEqual(plans.reduce((s, p) => s + p.patches, 0));
+      expect(n).toBeLessThanOrEqual(plans.reduce((s, p) => s + p.patches * p.size, 0));
+    }
+  });
+
+  it('always puts a Spark patch on the starting land, for any seed', () => {
+    const start = { col: 4, row: 3, cols: 8, rows: 6 };
+    for (let seed = 0; seed < 200; seed++) {
+      const ds = generateDeposits(DEFAULT_GRID, hub, seed, start);
+      const onStart = ds.filter((d) => d.resource === 'spark' && inRect(start, d.cell));
+      expect(onStart.length).toBeGreaterThan(0);
     }
   });
 

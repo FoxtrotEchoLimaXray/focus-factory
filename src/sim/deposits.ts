@@ -1,4 +1,4 @@
-import { isInside, type Cell, type GridSize } from './grid';
+import { inRect, isInside, type Cell, type GridSize, type Rect } from './grid';
 import { mulberry32, randInt } from './random';
 import type { Resource } from './resources';
 
@@ -10,10 +10,20 @@ export interface Deposit {
 
 export const DEFAULT_SEED = 20261204;
 
+export interface PatchPlan {
+  resource: Resource;
+  patches: number;
+  size: number;
+  /** Keep these patches entirely inside the starting land. */
+  inStart?: boolean;
+}
+
 /** How many patches of each resource, and how many tiles per patch. */
-export const DEPOSIT_PLAN: { resource: Resource; patches: number; size: number }[] = [
-  { resource: 'spark', patches: 3, size: 4 },
-  { resource: 'coil', patches: 2, size: 3 },
+export const DEPOSIT_PLAN: PatchPlan[] = [
+  // One small Spark patch is always on the starting land, so Drills work from day one.
+  { resource: 'spark', patches: 1, size: 3, inStart: true },
+  { resource: 'spark', patches: 4, size: 4 },
+  { resource: 'coil', patches: 3, size: 3 },
 ];
 
 const DIRS = [
@@ -27,9 +37,15 @@ const key = (c: Cell) => `${c.col},${c.row}`;
 
 /**
  * Scatter deposit patches with a seeded random walk. The 3x3 area around the
- * hub stays clear so there is always room to build next to it.
+ * hub stays clear so there is always room to build next to it. Patches marked
+ * `inStart` stay inside `start` (the starting land).
  */
-export function generateDeposits(grid: GridSize, hubCell: Cell, seed: number): Deposit[] {
+export function generateDeposits(
+  grid: GridSize,
+  hubCell: Cell,
+  seed: number,
+  start: Rect = { col: 0, row: 0, cols: grid.cols, rows: grid.rows },
+): Deposit[] {
   const rand = mulberry32(seed);
   const taken = new Set<string>();
   for (let dc = -1; dc <= 1; dc++) {
@@ -38,22 +54,27 @@ export function generateDeposits(grid: GridSize, hubCell: Cell, seed: number): D
   }
 
   const deposits: Deposit[] = [];
-  for (const { resource, patches, size } of DEPOSIT_PLAN) {
+  for (const { resource, patches, size, inStart } of DEPOSIT_PLAN) {
+    const area: Rect = inStart ? start : { col: 0, row: 0, cols: grid.cols, rows: grid.rows };
+    const allowed = (c: Cell) => isInside(grid, c) && inRect(area, c) && !taken.has(key(c));
     for (let p = 0; p < patches; p++) {
-      let start: Cell | null = null;
-      for (let tries = 0; tries < 100 && !start; tries++) {
-        const c = { col: randInt(rand, grid.cols), row: randInt(rand, grid.rows) };
-        if (!taken.has(key(c))) start = c;
+      let first: Cell | null = null;
+      for (let tries = 0; tries < 200 && !first; tries++) {
+        const c = {
+          col: area.col + randInt(rand, area.cols),
+          row: area.row + randInt(rand, area.rows),
+        };
+        if (allowed(c)) first = c;
       }
-      if (!start) continue;
+      if (!first) continue;
 
-      const patch = [start];
-      taken.add(key(start));
+      const patch = [first];
+      taken.add(key(first));
       for (let tries = 0; tries < 50 && patch.length < size; tries++) {
         const from = patch[randInt(rand, patch.length)];
         const d = DIRS[randInt(rand, DIRS.length)];
         const c = { col: from.col + d.col, row: from.row + d.row };
-        if (isInside(grid, c) && !taken.has(key(c))) {
+        if (allowed(c)) {
           patch.push(c);
           taken.add(key(c));
         }
