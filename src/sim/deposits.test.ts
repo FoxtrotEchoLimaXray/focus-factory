@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_GRID, isInside } from './grid';
 import { DEFAULT_SEED, DEPOSIT_PLAN, depositAt, generateDeposits } from './deposits';
+import { createFactory, HUB_LINK_RANGE, tileDistance } from './factory';
 
 const hub = { col: 7, row: 5 };
 
@@ -44,5 +45,15 @@ describe('depositAt', () => {
     const ds = generateDeposits(DEFAULT_GRID, hub, DEFAULT_SEED);
     expect(depositAt(ds, ds[0].cell)).toBe(ds[0]);
     expect(depositAt(ds, hub)).toBeUndefined();
+  });
+});
+
+describe('reachability', () => {
+  it('a new map has a Spark deposit within belt reach of the hub', () => {
+    const f = createFactory();
+    const near = f.deposits.filter(
+      (d) => d.resource === 'spark' && tileDistance(d.cell, f.hubCell) <= HUB_LINK_RANGE,
+    );
+    expect(near.length).toBeGreaterThan(0);
   });
 });

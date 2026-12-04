@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HUB, addResources, build, connect, createFactory, type Factory } from './factory';
 import { machineStatus, simulate } from './production';
-import { buildAt, depositCell } from './testing';
+import { buildAt, depositCell, at } from './testing';
 
 function must(r: { ok: true; value: Factory } | { ok: false; reason: string }): Factory {
   if (!r.ok) throw new Error(r.reason);
@@ -11,7 +11,7 @@ function must(r: { ok: true; value: Factory } | { ok: false; reason: string }): 
 /** Hub -> Coiler -> Hub, with `sparks` in the hub after paying for the coiler. */
 function coilerLoop(sparks: number): Factory {
   let f = addResources(createFactory(), { spark: 20 + sparks });
-  f = must(build(f, 'coiler', { col: 0, row: 0 }));
+  f = must(build(f, 'coiler', at(-1, -1)));
   f = must(connect(f, HUB, 1));
   return must(connect(f, 1, HUB));
 }
@@ -48,14 +48,14 @@ describe('single machine', () => {
 
   it('does nothing without a hub feed', () => {
     let f = addResources(createFactory(), { spark: 100 });
-    f = must(build(f, 'coiler', { col: 0, row: 0 }));
+    f = must(build(f, 'coiler', at(-1, -1)));
     f = must(connect(f, 1, HUB));
     expect(simulate(f, 600).factory.inventory).toEqual({ spark: 80, coil: 0, core: 0 });
   });
 
   it('blocks with output held when it has nowhere to send it', () => {
     let f = addResources(createFactory(), { spark: 120 });
-    f = must(build(f, 'coiler', { col: 0, row: 0 }));
+    f = must(build(f, 'coiler', at(-1, -1)));
     f = must(connect(f, HUB, 1));
     const m = simulate(f, 600).factory.machines[0];
     expect(m.held).toBe(1);
@@ -68,8 +68,8 @@ describe('single machine', () => {
 describe('chains', () => {
   it('Hub -> Coiler -> Fuser -> Hub turns Sparks into Cores', () => {
     let f = addResources(createFactory(), { spark: 5000, coil: 8 }); // ~1080 sparks/h needed
-    f = must(build(f, 'coiler', { col: 0, row: 0 })); // 1
-    f = must(build(f, 'fuser', { col: 1, row: 0 })); // 2 (pays 8 coils)
+    f = must(build(f, 'coiler', at(-1, -1))); // 1
+    f = must(build(f, 'fuser', at(0, -1))); // 2 (pays 8 coils)
     f = must(connect(f, HUB, 1));
     f = must(connect(f, HUB, 2)); // fuser draws its sparks from the hub
     f = must(connect(f, 1, 2));
@@ -85,8 +85,8 @@ describe('chains', () => {
 
   it('downstream back-pressure stalls the upstream machine', () => {
     let f = addResources(createFactory(), { spark: 1000, coil: 8 });
-    f = must(build(f, 'coiler', { col: 0, row: 0 }));
-    f = must(build(f, 'fuser', { col: 1, row: 0 }));
+    f = must(build(f, 'coiler', at(-1, -1)));
+    f = must(build(f, 'fuser', at(0, -1)));
     f = must(connect(f, HUB, 1));
     f = must(connect(f, 1, 2)); // fuser gets coils but never sparks
     const { factory } = simulate(f, 3600);
@@ -145,7 +145,7 @@ describe('drills', () => {
 describe('machineStatus', () => {
   it('describes what a machine is doing', () => {
     let f = addResources(createFactory(), { spark: 100 });
-    f = buildAt(f, 'coiler', { col: 0, row: 0 });
+    f = buildAt(f, 'coiler', at(-1, -1));
     expect(machineStatus(f, f.machines[0], false)).toBe('unlinked');
     f = must(connect(f, 1, HUB));
     expect(machineStatus(f, f.machines[0], false)).toBe('starved');

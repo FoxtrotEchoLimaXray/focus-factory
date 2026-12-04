@@ -3,8 +3,10 @@ import type { Mode, UiState } from '../app/interaction';
 import {
   HUB,
   getMachine,
+  inLinkRange,
   isCellFree,
   machineOutput,
+  nodeAt,
   type Factory,
   type NodeId,
 } from '../sim/factory';
@@ -262,6 +264,19 @@ export class FactoryView {
     const t = this.tile;
     const { factory: f, ui, canBuild } = this.state;
 
+    // Link mode: tint every tile a belt from the source could reach
+    if (canBuild && ui.mode.type === 'link') {
+      const from = ui.mode.from;
+      for (let row = 0; row < f.grid.rows; row++) {
+        for (let col = 0; col < f.grid.cols; col++) {
+          const cell = { col, row };
+          if (inLinkRange(f, from, nodeAt(f, cell) ?? 0, cell)) {
+            g.rect(col * t, row * t, t, t).fill({ color: COLORS.accent, alpha: 0.08 });
+          }
+        }
+      }
+    }
+
     // Selection outline
     if (ui.selected !== null) {
       const cell = this.nodeCell(ui.selected);
@@ -298,7 +313,10 @@ export class FactoryView {
       if (from) {
         const [ax, ay] = this.center(from);
         const [bx, by] = this.center(hover);
-        g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 2, color: COLORS.accent, alpha: 0.8 });
+        const reach = inLinkRange(f, mode.from, nodeAt(f, hover) ?? 0, hover);
+        g.moveTo(ax, ay)
+          .lineTo(bx, by)
+          .stroke({ width: 2, color: reach ? COLORS.accent : COLORS.invalid, alpha: 0.8 });
       }
     }
 

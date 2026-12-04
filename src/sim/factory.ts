@@ -72,6 +72,36 @@ export function isCellFree(f: Factory, cell: Cell): boolean {
   );
 }
 
+/** How far belts reach, in tiles (diagonal steps count as 1). */
+export const LINK_RANGE = 4;
+/** Belts to or from the hub reach a little further. */
+export const HUB_LINK_RANGE = 5;
+
+/** Chebyshev distance: the number of king moves between two tiles. */
+export function tileDistance(a: Cell, b: Cell): number {
+  return Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row));
+}
+
+export function nodeCell(f: Factory, id: NodeId): Cell | null {
+  return id === HUB ? f.hubCell : (getMachine(f, id)?.cell ?? null);
+}
+
+/** Reach of a belt between two nodes. */
+export function linkRange(from: NodeId, to: NodeId): number {
+  return from === HUB || to === HUB ? HUB_LINK_RANGE : LINK_RANGE;
+}
+
+/** Could a belt from `from` reach a node standing on `cell`? */
+export function inLinkRange(f: Factory, from: NodeId, to: NodeId, cell: Cell): boolean {
+  const a = nodeCell(f, from);
+  return a !== null && tileDistance(a, cell) <= linkRange(from, to);
+}
+
+function tooFar(from: NodeId, to: NodeId): string {
+  const r = linkRange(from, to);
+  return `Too far: belts reach ${r} tiles${r === HUB_LINK_RANGE ? ' from the Hub' : ''}.`;
+}
+
 export function canAfford(f: Factory, kind: MachineKind): boolean {
   return hasAtLeast(f.inventory, MACHINES[kind].cost);
 }
@@ -117,8 +147,10 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
   if (from === to) return { ok: false, reason: 'Cannot link a node to itself.' };
 
   if (from === HUB) {
-    if (to === HUB || !getMachine(f, to)) return { ok: false, reason: 'Unknown target.' };
+    const dst = to === HUB ? undefined : getMachine(f, to);
+    if (to === HUB || !dst) return { ok: false, reason: 'Unknown target.' };
     if (f.hubOutputs.includes(to)) return { ok: true, value: f };
+    if (!inLinkRange(f, HUB, to, dst.cell)) return { ok: false, reason: tooFar(HUB, to) };
     const next = cloneFactory(f);
     next.hubOutputs.push(to);
     return { ok: true, value: next };
@@ -136,6 +168,8 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
     }
     if (reaches(f, to, from)) return { ok: false, reason: 'That link would make a loop.' };
   }
+  const target = nodeCell(f, to);
+  if (!target || !inLinkRange(f, from, to, target)) return { ok: false, reason: tooFar(from, to) };
 
   const next = cloneFactory(f);
   getMachine(next, from)!.output = to;
@@ -171,7 +205,24 @@ function dropInvalidOutput(f: Factory, m: Machine): void {
   if (!dst || !res || !MACHINES[dst.kind].recipe.inputs[res]) m.output = null;
 }
 
-/** Move a machine to a free tile. Links are kept where they still make sense. */
+/** Remove belts touching machine `id` that are now longer than their reach. */
+function dropOutOfRange(f: Factory, id: number): void {
+  const m = getMachine(f, id)!;
+  const fits = (from: NodeId, to: NodeId) => {
+    const a = nodeCell(f, from);
+    const b = nodeCell(f, to);
+    return a !== null && b !== null && tileDistance(a, b) <= linkRange(from, to);
+  };
+  if (m.output !== null && !fits(id, m.output)) m.output = null;
+  for (const other of f.machines) {
+    if (other.output === id && !fits(other.id, id)) other.output = null;
+  }
+  if (f.hubOutputs.includes(id) && !fits(HUB, id)) {
+    f.hubOutputs = f.hubOutputs.filter((x) => x !== id);
+  }
+}
+
+/** Move a machine to a free tile. Links are kept where they still make sense and reach. */
 export function moveMachine(f: Factory, id: number, cell: Cell): Result<Factory> {
   const m = getMachine(f, id);
   if (!m) return { ok: false, reason: 'Unknown machine.' };
@@ -186,6 +237,7 @@ export function moveMachine(f: Factory, id: number, cell: Cell): Result<Factory>
   if (isDrill(nm.kind)) flushHeld(next, nm);
   nm.cell = { ...cell };
   dropInvalidOutput(next, nm);
+  dropOutOfRange(next, id);
   return { ok: true, value: next };
 }
 

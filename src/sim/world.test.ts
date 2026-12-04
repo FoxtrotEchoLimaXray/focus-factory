@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addResources, build, connect, HUB } from './factory';
 import { DEFAULT_TIMER_SETTINGS } from './timer';
-import { buildAt, depositCell, must, plainCell } from './testing';
+import { buildAt, depositCell, must, plainCell, at } from './testing';
 import {
   advanceWorld,
   BUILD_LOCKED,
@@ -81,8 +81,7 @@ describe('advanceWorld', () => {
 });
 
 describe('build window', () => {
-  const coilerAt = (w: World) =>
-    factoryAction(w, T0, (f) => build(f, 'coiler', { col: 0, row: 0 }));
+  const coilerAt = (w: World) => factoryAction(w, T0, (f) => build(f, 'coiler', at(-1, -1)));
 
   function afterFocus(): World {
     const w = commandWorld(createWorld(T0), 'start', T0).world;
@@ -101,7 +100,7 @@ describe('build window', () => {
     const w = afterFocus();
     expect(buildWindowRemainingMs(w, T0 + 25 * MIN)).toBe(5 * MIN);
     expect(buildWindowRemainingMs(w, T0 + 29 * MIN)).toBe(MIN);
-    const built = factoryAction(w, T0 + 26 * MIN, (f) => build(f, 'coiler', { col: 0, row: 0 }));
+    const built = factoryAction(w, T0 + 26 * MIN, (f) => build(f, 'coiler', at(-1, -1)));
     expect(built.ok).toBe(true);
     const late = advanceWorld(w, T0 + 30 * MIN).world;
     expect(buildWindowRemainingMs(late, T0 + 30 * MIN)).toBe(0);

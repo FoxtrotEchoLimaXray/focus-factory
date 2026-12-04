@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HUB } from '../sim/factory';
 import { BUILD_LOCKED, commandWorld, createWorld } from '../sim/world';
 import { Game, rewardText } from './game';
+import { at } from '../sim/testing';
 
 const MIN = 60_000;
 
@@ -38,7 +39,7 @@ describe('Game', () => {
     const { game, state, advanceBy } = setup();
     game.command('start');
     advanceBy(25 * MIN); // +100 sparks
-    expect(game.build('coiler', { col: 0, row: 0 }).ok).toBe(true);
+    expect(game.build('coiler', at(-1, -1)).ok).toBe(true);
     game.connect(HUB, 1);
     game.connect(1, HUB);
 
@@ -55,12 +56,12 @@ describe('Game', () => {
 
   it('only allows building in the break after a completed focus', () => {
     const { game, advanceBy } = setup();
-    expect(game.build('coiler', { col: 0, row: 0 })).toEqual({ ok: false, reason: BUILD_LOCKED });
+    expect(game.build('coiler', at(-1, -1))).toEqual({ ok: false, reason: BUILD_LOCKED });
     game.command('start');
     advanceBy(25 * MIN);
-    expect(game.build('coiler', { col: 0, row: 0 }).ok).toBe(true);
+    expect(game.build('coiler', at(-1, -1)).ok).toBe(true);
     advanceBy(5 * MIN);
-    expect(game.build('coiler', { col: 1, row: 0 }).ok).toBe(false);
+    expect(game.build('coiler', at(0, -1)).ok).toBe(false);
   });
 
   it('taps place machines and link them; the tool resets when the window closes', () => {
@@ -68,8 +69,8 @@ describe('Game', () => {
     game.command('start');
     advanceBy(25 * MIN);
     game.setMode({ type: 'place', kind: 'coiler' });
-    game.tapCell({ col: 0, row: 0 });
-    game.tapCell({ col: 1, row: 0 });
+    game.tapCell(at(-1, -1));
+    game.tapCell(at(0, -1));
     expect(state().factory.machines).toHaveLength(2);
 
     game.select(1);
@@ -111,8 +112,8 @@ describe('Game feedback', () => {
     game.command('start');
     advanceBy(25 * MIN);
     expect(get(game.toast)?.text).toBe('+100 Sparks');
-    game.build('coiler', { col: 0, row: 0 });
-    game.build('coiler', { col: 0, row: 0 }); // occupied
+    game.build('coiler', at(-1, -1));
+    game.build('coiler', at(-1, -1)); // occupied
     advanceBy(5 * MIN);
     expect(played).toEqual(['start', 'focusDone', 'build', 'error', 'breakDone']);
   });

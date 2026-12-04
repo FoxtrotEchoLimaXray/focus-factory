@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEED, generateDeposits } from '../sim/deposits';
 import { connect, HUB } from '../sim/factory';
-import { buildAt, must, richFactory } from '../sim/testing';
+import { at, buildAt, must, richFactory } from '../sim/testing';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_TIMER_SETTINGS } from '../sim/timer';
 import { commandWorld, createWorld, DEFAULT_PREFS, type World } from '../sim/world';
@@ -10,7 +10,7 @@ import { deserialize, SAVE_VERSION, serialize } from './format';
 const T0 = 1_700_000_000_000;
 
 function sampleWorld(): World {
-  let f = buildAt(richFactory(), 'coiler', { col: 0, row: 0 });
+  let f = buildAt(richFactory(), 'coiler', at(-1, -1));
   f = must(connect(f, HUB, 1));
   f = must(connect(f, 1, HUB));
   const w = commandWorld({ ...createWorld(T0), factory: f }, 'start', T0).world;
