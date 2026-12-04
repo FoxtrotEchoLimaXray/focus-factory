@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addResources, build, connect, HUB } from './factory';
+import {
+  addResources,
+  BATTERY_CAPACITY,
+  batteryCapacity,
+  build,
+  chargeBattery,
+  connect,
+  HUB,
+} from './factory';
 import { DEFAULT_TIMER_SETTINGS } from './timer';
 import { at, buildAt, depositCell, must, plainCell, unlockAll } from './testing';
 import {
@@ -131,31 +139,36 @@ describe('build window', () => {
 describe('catchUp (offline progress)', () => {
   const HOUR = 60 * MIN;
 
-  /** A coiler fed from the hub with plenty of Sparks, outputting to the hub. */
-  function busyFactory(): World {
+  /** A coiler fed from the hub with plenty of Sparks and a full battery. */
+  function busyFactory(battery = BATTERY_CAPACITY): World {
     const w0 = createWorld(T0);
     let f = addResources(w0.factory, { spark: 100_000 });
     f = buildAt(f, 'coiler', plainCell(f));
     f = must(connect(f, HUB, 1));
     f = must(connect(f, 1, HUB));
-    return { ...w0, factory: f };
+    return { ...w0, factory: { ...f, battery } };
   }
 
-  it('simulates the whole gap when it is under the cap', () => {
+  it('simulates the whole gap while the battery lasts', () => {
     const r = catchUp(busyFactory(), T0 + 2 * HOUR);
     expect(r.world.factory.inventory.coil).toBe(720); // 6/min * 120 min
-    expect(r.report).toMatchObject({ awayMs: 2 * HOUR, simulatedMs: 2 * HOUR, capped: false });
+    expect(r.world.factory.battery).toBe(BATTERY_CAPACITY - 2 * 3600);
+    expect(r.report).toMatchObject({ awayMs: 2 * HOUR, capped: false, batteryRanOut: false });
   });
 
-  it('caps factory progress at 8 hours', () => {
-    const r = catchUp(busyFactory(), T0 + 20 * HOUR);
-    expect(r.world.factory.inventory.coil).toBe(6 * 60 * 8);
-    expect(r.report).toMatchObject({ awayMs: 20 * HOUR, simulatedMs: 8 * HOUR, capped: true });
+  it('the factory stops when the battery runs out', () => {
+    const r = catchUp(busyFactory(3600), T0 + 20 * HOUR); // 1 h of charge
+    expect(r.world.factory.inventory.coil).toBe(360);
+    expect(r.world.factory.battery).toBe(0);
+    expect(r.report).toMatchObject({ awayMs: 20 * HOUR, capped: false, batteryRanOut: true });
     expect(r.world.simulatedUntil).toBe(T0 + 20 * HOUR);
-    // Afterwards, normal play continues from the real time
-    expect(catchUp(r.world, T0 + 20 * HOUR + 10_000).world.factory.inventory.coil).toBe(
-      6 * 60 * 8 + 1,
-    );
+    // Still stopped afterwards
+    expect(catchUp(r.world, T0 + 21 * HOUR).world.factory.inventory.coil).toBe(360);
+  });
+
+  it('only simulates up to the 48-hour safety guard', () => {
+    const r = catchUp(busyFactory(), T0 + 72 * HOUR);
+    expect(r.report).toMatchObject({ capped: true, simulatedMs: 48 * HOUR });
   });
 
   it('still moves the timer to now and pays for a focus that ended while away', () => {
@@ -174,7 +187,7 @@ describe('catchUp (offline progress)', () => {
 
   it('handles 8 hours of a 40-machine factory quickly', () => {
     const w0 = busyFactory();
-    let f = unlockAll(w0.factory);
+    let f = { ...unlockAll(w0.factory), battery: BATTERY_CAPACITY };
     for (let i = 0; i < 39; i++) {
       f = buildAt(addResources(f, { spark: 20 }), 'coiler', plainCell(f));
       f = must(connect(f, HUB, f.nextId - 1));
@@ -252,3 +265,41 @@ describe('Pomodoro sets in the world', () => {
 });
 
 const SET_BONUS_NO_SPARK = { coil: SET_BONUS.coil, core: SET_BONUS.core };
+
+describe('battery', () => {
+  const HOUR = 60 * MIN;
+  const morning = new Date(2026, 11, 1, 9).getTime();
+
+  it('a completed focus charges 10 minutes of power per focus minute', () => {
+    let w = { ...createWorld(morning), factory: { ...createWorld(morning).factory, battery: 0 } };
+    w = commandWorld(w, 'start', morning).world;
+    w = advanceWorld(w, morning + 25 * MIN).world;
+    expect(w.factory.battery).toBe(25 * 600);
+    expect(w.lastReward?.charge).toBe(25 * 600);
+  });
+
+  it('charge stops at capacity; Capacitors add 4 hours', () => {
+    let f = createWorld(morning).factory;
+    expect(chargeBattery({ ...f, battery: BATTERY_CAPACITY - 100 }, 5000)).toMatchObject({
+      stored: 100,
+    });
+    f = { ...f, research: ['capacitors'] };
+    expect(batteryCapacity(f)).toBe(BATTERY_CAPACITY + 4 * 3600);
+  });
+
+  it('an idle factory does not use power', () => {
+    let f = createWorld(morning).factory;
+    f = buildAt(addResources(f, { spark: 20 }), 'coiler', plainCell(f)); // no inputs
+    const w = { ...createWorld(morning), factory: f };
+    const r = advanceWorld(w, morning + 5 * HOUR).world;
+    expect(r.factory.battery).toBe(f.battery);
+  });
+
+  it('drills keep mining during focus even with an empty battery', () => {
+    let w = withDrill();
+    w = { ...w, factory: { ...w.factory, battery: 0 } };
+    w = commandWorld(w, 'start', T0).world;
+    w = advanceWorld(w, T0 + 10 * MIN).world;
+    expect(w.factory.inventory.spark).toBe(60);
+  });
+});

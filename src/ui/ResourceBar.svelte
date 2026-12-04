@@ -2,12 +2,26 @@
   import type { Inventory } from '../sim/resources';
   import { RESOURCES, RESOURCE_NAMES } from '../sim/resources';
   import { movable } from './movable';
+  import { batteryCapacity, type Factory } from '../sim/factory';
 
   let {
     inventory,
+    factory,
     onstats,
     onresearch,
-  }: { inventory: Inventory; onstats: () => void; onresearch: () => void } = $props();
+  }: {
+    inventory: Inventory;
+    factory: Factory;
+    onstats: () => void;
+    onresearch: () => void;
+  } = $props();
+
+  const capacity = $derived(batteryCapacity(factory));
+  const charge = $derived(factory.battery);
+  const fmt = (s: number) => {
+    const min = Math.floor(s / 60);
+    return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min}m`;
+  };
 </script>
 
 <div class="bar" use:movable={'resources'}>
@@ -16,6 +30,17 @@
       <i class="icon {r}"></i>{inventory[r]}
     </span>
   {/each}
+  <span
+    class="res battery"
+    class:low={charge < 1800}
+    title="Battery: factory power, charged by focus (10 min per focus minute). {fmt(
+      charge,
+    )} of {fmt(capacity)}."
+  >
+    <span class="cell" aria-hidden="true">
+      <span style:width="{Math.min(100, (charge / capacity) * 100)}%"></span>
+    </span>⚡{fmt(charge)}
+  </span>
   <button class="stats" onclick={onresearch}>Research</button>
   <button class="stats" onclick={onstats}>Stats</button>
 </div>
@@ -46,6 +71,25 @@
     border-radius: 4px;
     padding: 2px 8px;
     cursor: pointer;
+  }
+  .battery .cell {
+    display: inline-block;
+    width: 22px;
+    height: 10px;
+    border: 1px solid #9aa3b5;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .battery .cell > span {
+    display: block;
+    height: 100%;
+    background: #5fbf8a;
+  }
+  .battery.low {
+    color: #e05555;
+  }
+  .battery.low .cell > span {
+    background: #e05555;
   }
   .res {
     display: flex;

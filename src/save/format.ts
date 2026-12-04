@@ -8,18 +8,20 @@
  *       timer.longBreak/setProgress, stats.setsCompleted, lastReward.setBonus
  *   v5  land: factory.land and factory.landLevel (older maps are fully owned)
  *   v6  research: factory.research (older saves get the machine unlocks)
+ *   v7  energy: factory.battery and lastReward.charge (older saves start full)
  *
  * To change the format: bump SAVE_VERSION, add a migration from the previous
  * version, and add a test that loads a save of the previous version.
  */
 import { generateDeposits, DEFAULT_SEED } from '../sim/deposits';
+import { BATTERY_CAPACITY } from '../sim/factory';
 import { MACHINE_KINDS } from '../sim/machines';
 import { RESEARCH_IDS } from '../sim/research';
 import { RESOURCES } from '../sim/resources';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_PREFS, type World } from '../sim/world';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export interface SaveFile {
   version: number;
@@ -112,6 +114,20 @@ const migrations: Record<number, (save: Json) => Json> = {
         ...world,
         // Every machine was buildable before research existed: keep it that way.
         factory: { ...(world.factory as Json), research: ['twisting', 'smelting', 'kilns'] },
+      },
+    };
+  },
+  6: (save) => {
+    const world = save.world as Json;
+    const lastReward = world.lastReward as Json | null;
+    return {
+      ...save,
+      version: 7,
+      world: {
+        ...world,
+        // A full battery, so existing factories keep running after the update.
+        factory: { ...(world.factory as Json), battery: BATTERY_CAPACITY },
+        lastReward: lastReward && { ...lastReward, charge: 0 },
       },
     };
   },
@@ -231,6 +247,8 @@ function isWorld(x: unknown): x is World {
     isObj(factory.land) &&
     [factory.land.col, factory.land.row, factory.land.cols, factory.land.rows].every(isInt) &&
     isInt(factory.landLevel) &&
+    isNum(factory.battery) &&
+    factory.battery >= 0 &&
     Array.isArray(factory.research) &&
     factory.research.every((r) => RESEARCH_IDS.includes(r as never)) &&
     Array.isArray(factory.deposits) &&

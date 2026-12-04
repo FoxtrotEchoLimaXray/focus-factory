@@ -36,4 +36,5 @@ export const STATUS_COLORS: Record<MachineStatus, number> = {
   blocked: 0xe05555,
   unlinked: 0x9aa3b5,
   'waiting-focus': 0x56ccf2,
+  'no-power': 0x5a6070,
 };

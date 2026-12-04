@@ -39,9 +39,12 @@
       {:else}
         <p class="muted">The factory was quiet.</p>
       {/if}
+      {#if $away.batteryRanOut}
+        <p class="muted">The battery ran empty: focus to recharge it.</p>
+      {/if}
       {#if $away.capped}
         <p class="muted">
-          The factory only runs for up to {formatDuration(OFFLINE_CAP_MS)} while you're away.
+          Only the first {formatDuration(OFFLINE_CAP_MS)} of your absence were simulated.
         </p>
       {/if}
       <button onclick={() => game.dismissAway()}>Continue</button>

@@ -6,7 +6,15 @@
  * lands at the moment the session ended, even if we're catching up hours
  * later. Live play and offline catch-up both go through advanceWorld().
  */
-import { addResources, createFactory, effects, type Factory, type Result } from './factory';
+import {
+  addResources,
+  CHARGE_PER_FOCUS_MINUTE,
+  chargeBattery,
+  createFactory,
+  effects,
+  type Factory,
+  type Result,
+} from './factory';
 import {
   addProduced,
   DAILY_FULL_MINUTES,
@@ -71,6 +79,8 @@ export interface RewardInfo {
   softCapped: boolean;
   /** True if this session completed a Pomodoro set (supply crate delivered). */
   setBonus: boolean;
+  /** Seconds of factory power added to the battery. */
+  charge: number;
 }
 
 /** Delivered when a Pomodoro set (e.g. 4 focus sessions) is completed. */
@@ -131,10 +141,11 @@ function rewardFocus(w: World, at: number, durationMs: number): World {
   const { stats, rewardMinutes } = recordSession(w.stats, key, minutes);
   const lens = 1 + effects(w.factory).rewardBonus;
   const sparks = Math.floor(rewardMinutes * SPARKS_PER_FOCUS_MINUTE * lens);
+  const charged = chargeBattery(w.factory, rewardMinutes * CHARGE_PER_FOCUS_MINUTE);
   return {
     ...w,
     completedFocusSessions: w.completedFocusSessions + 1,
-    factory: addResources(w.factory, { spark: sparks }),
+    factory: addResources(charged.factory, { spark: sparks }),
     stats: { ...stats, rewardSparks: stats.rewardSparks + sparks },
     lastReward: {
       at,
@@ -143,6 +154,7 @@ function rewardFocus(w: World, at: number, durationMs: number): World {
       bonus: streakBonus(streak),
       softCapped: before + minutes > DAILY_FULL_MINUTES,
       setBonus: false,
+      charge: charged.stored,
     },
   };
 }
@@ -228,8 +240,11 @@ export function factoryAction(
   return r.ok ? { ok: true, value: { ...w, factory: r.value } } : r;
 }
 
-/** Offline progress is capped: the factory simulates at most this much missed time. */
-export const OFFLINE_CAP_MS = 8 * 60 * 60 * 1000;
+/**
+ * Safety guard for very long absences. The battery is what really limits
+ * offline production; this only bounds how much time we ever simulate.
+ */
+export const OFFLINE_CAP_MS = 48 * 60 * 60 * 1000;
 
 export interface CatchUpReport {
   /** Real time since the world was last brought up to date. */
@@ -237,6 +252,8 @@ export interface CatchUpReport {
   /** How much of that the factory actually simulated (<= the cap). */
   simulatedMs: number;
   capped: boolean;
+  /** The battery was charged when the gap began and empty at the end. */
+  batteryRanOut: boolean;
   before: Inventory;
   after: Inventory;
   focusCompleted: number;
@@ -273,6 +290,7 @@ export function catchUp(
       awayMs,
       simulatedMs: Math.min(awayMs, capMs),
       capped: awayMs > capMs,
+      batteryRanOut: w.factory.battery > 0 && result.world.factory.battery <= 0,
       before: w.factory.inventory,
       after: result.world.factory.inventory,
       focusCompleted: result.events.filter((e) => e.type === 'focusCompleted').length,

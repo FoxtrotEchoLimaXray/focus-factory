@@ -14,6 +14,7 @@ export const RESEARCH_IDS = [
   'precision1',
   'precision2',
   'deepDrills',
+  'capacitors',
   'surveying',
   'supplyContracts',
   'focusLens',
@@ -96,6 +97,14 @@ export const RESEARCH: Record<ResearchId, ResearchDef> = {
     cost: { coil: 40, core: 10 },
     requires: [],
   },
+  capacitors: {
+    id: 'capacitors',
+    name: 'Capacitors',
+    description: 'The battery holds 4 more hours of factory power.',
+    group: 'Production',
+    cost: { coil: 60, core: 25 },
+    requires: [],
+  },
   surveying: {
     id: 'surveying',
     name: 'Surveying',
@@ -140,6 +149,8 @@ export interface ResearchEffects {
   crateMultiplier: number;
   rewardBonus: number;
   surveying: boolean;
+  /** Extra battery capacity in seconds. */
+  batteryBonus: number;
 }
 
 export function researchEffects(done: readonly ResearchId[]): ResearchEffects {
@@ -151,6 +162,7 @@ export function researchEffects(done: readonly ResearchId[]): ResearchEffects {
     crateMultiplier: has('supplyContracts') ? 2 : 1,
     rewardBonus: has('focusLens') ? 0.2 : 0,
     surveying: has('surveying'),
+    batteryBonus: has('capacitors') ? 4 * 3600 : 0,
   };
 }
 

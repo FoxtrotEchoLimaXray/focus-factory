@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEED, generateDeposits } from '../sim/deposits';
-import { connect, HUB } from '../sim/factory';
+import { BATTERY_CAPACITY, connect, HUB } from '../sim/factory';
 import { at, buildAt, must, richFactory } from '../sim/testing';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_TIMER_SETTINGS } from '../sim/timer';
@@ -186,6 +186,17 @@ describe('loading an older save (v5, before research)', () => {
   });
 });
 
+describe('loading an older save (v6, before the battery)', () => {
+  it('starts with a full battery', () => {
+    const w = structuredClone(sampleWorld()) as unknown as Record<string, Record<string, unknown>>;
+    delete w.factory.battery;
+    const r = deserialize(JSON.stringify({ version: 6, savedAt: T0, world: w }));
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.migratedFrom).toBe(6);
+    expect(r.world.factory.battery).toBe(BATTERY_CAPACITY);
+  });
+});
+
 describe('bad saves', () => {
   it('treats missing data as a new game', () => {
     expect(deserialize(null)).toEqual({ status: 'empty' });
@@ -227,6 +238,7 @@ describe('bad saves', () => {
     expect(damage((s) => delete s.world.stats)).toBe('error');
     expect(damage((s) => (s.world.prefs.sound = 'loud'))).toBe('error');
     expect(damage((s) => (s.world.factory.research = ['teleportation']))).toBe('error');
+    expect(damage((s) => (s.world.factory.battery = -1))).toBe('error');
   });
 
   it('reports a v1 save that cannot be upgraded', () => {

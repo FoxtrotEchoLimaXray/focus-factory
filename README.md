@@ -1,8 +1,9 @@
 # Focus Factory
 
 A Pomodoro study timer combined with a small factory-building idle game. Completed focus
-sessions (and Drills, which only run while you focus) are the only source of resources; the
-factory can only be changed during the break after a completed focus session.
+sessions (and Drills, which only run while you focus) are the only source of resources, and
+focus also charges the battery that powers the factory while you're away. The factory can only
+be changed (build, research, expand land) during the break after a completed focus session.
 
 ## Commands
 
@@ -18,8 +19,8 @@ factory can only be changed during the break after a completed focus session.
 | `npm run icons`     | Regenerate the placeholder PNG icons               |
 
 In dev builds the browser console has `game` and `dev.skip(minutes)`, which moves the game
-clock forward (e.g. `dev.skip(25)` finishes a running focus session, `dev.skip(600)` tests
-the 8-hour offline cap, `dev.skip(1440)` jumps a day for streaks).
+clock forward (e.g. `dev.skip(25)` finishes a running focus session, `dev.skip(600)` lets the
+battery run down while you're "away", `dev.skip(1440)` jumps a day for streaks).
 
 ## Deploying and installing
 

@@ -31,6 +31,7 @@
 <TimerPanel {game} />
 <ResourceBar
   inventory={$gameState.factory.inventory}
+  factory={$gameState.factory}
   onstats={() => (showStats = true)}
   onresearch={() => (showResearch = true)}
 />

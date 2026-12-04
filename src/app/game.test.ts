@@ -111,7 +111,7 @@ describe('Game feedback', () => {
     game.onSfx = (n) => played.push(n);
     game.command('start');
     advanceBy(25 * MIN);
-    expect(get(game.toast)?.text).toBe('+100 Sparks');
+    expect(get(game.toast)?.text).toBe('+100 Sparks · +4 h 10 min power');
     game.build('coiler', at(-1, -1));
     game.build('coiler', at(-1, -1)); // occupied
     advanceBy(5 * MIN);
@@ -129,13 +129,43 @@ describe('Game feedback', () => {
 
   it('announces a completed set', () => {
     expect(
-      rewardText({ at: 0, sparks: 100, streak: 1, bonus: 0, softCapped: false, setBonus: true }),
+      rewardText({
+        at: 0,
+        sparks: 100,
+        streak: 1,
+        bonus: 0,
+        softCapped: false,
+        setBonus: true,
+        charge: 0,
+      }),
     ).toBe('+100 Sparks · set complete: +10 Coils, +2 Cores');
+  });
+
+  it('mentions the power a session stored', () => {
+    expect(
+      rewardText({
+        at: 0,
+        sparks: 100,
+        streak: 1,
+        bonus: 0,
+        softCapped: false,
+        setBonus: false,
+        charge: 3600,
+      }),
+    ).toBe('+100 Sparks · +1 h power');
   });
 
   it('describes boosted and capped rewards', () => {
     expect(
-      rewardText({ at: 0, sparks: 120, streak: 3, bonus: 0.2, softCapped: true, setBonus: false }),
+      rewardText({
+        at: 0,
+        sparks: 120,
+        streak: 3,
+        bonus: 0.2,
+        softCapped: true,
+        setBonus: false,
+        charge: 0,
+      }),
     ).toBe('+120 Sparks · 3-day streak +20% · daily full-reward time used up');
   });
 });

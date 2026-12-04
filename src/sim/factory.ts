@@ -48,6 +48,8 @@ export interface Factory {
   landLevel: number;
   /** Completed research projects. */
   research: ResearchId[];
+  /** Seconds of factory runtime stored; focus charges it, working converters drain it. */
+  battery: number;
   deposits: Deposit[];
   inventory: Inventory;
   machines: Machine[];
@@ -57,6 +59,23 @@ export interface Factory {
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/** Battery: base capacity, and what a new factory starts with (seconds). */
+export const BATTERY_CAPACITY = 8 * 3600;
+export const STARTING_CHARGE = 3600;
+/** Factory seconds of power per focus minute (after the daily cap and streak). */
+export const CHARGE_PER_FOCUS_MINUTE = 600;
+
+export function batteryCapacity(f: Factory): number {
+  return BATTERY_CAPACITY + effects(f).batteryBonus;
+}
+
+/** Add charge, up to capacity. Returns the new factory and how much was stored. */
+export function chargeBattery(f: Factory, seconds: number): { factory: Factory; stored: number } {
+  const room = Math.max(0, batteryCapacity(f) - f.battery);
+  const stored = Math.min(room, Math.max(0, Math.round(seconds)));
+  return { factory: { ...f, battery: f.battery + stored }, stored };
+}
 
 /** Starting land: an 8x6 plot around the hub. */
 export const START_LAND = { cols: 8, rows: 6 };
@@ -88,6 +107,7 @@ export function createFactory(grid: GridSize = DEFAULT_GRID, seed = DEFAULT_SEED
     land,
     landLevel: 0,
     research: [],
+    battery: STARTING_CHARGE,
     deposits: generateDeposits(grid, hubCell, seed, land),
     inventory: emptyInventory(),
     machines: [],

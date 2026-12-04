@@ -151,6 +151,9 @@
   .status.unlinked {
     color: #9aa3b5;
   }
+  .status.no-power {
+    color: #9aa3b5;
+  }
   .status.waiting-focus {
     color: #56ccf2;
   }

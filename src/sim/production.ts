@@ -55,20 +55,28 @@ function deliver(f: Factory, m: Machine, produced: Inventory): void {
   m.held -= moved;
 }
 
+/**
+ * One tick for one machine. Drills run on focus, converters on battery power
+ * (unpowered converters and their belts stand still). Returns true if a
+ * converter spent the tick crafting, which costs one second of charge.
+ */
 function stepMachine(
   f: Factory,
   m: Machine,
   fedByHub: boolean,
   opts: SimOptions,
   produced: Inventory,
-): void {
+  powered: boolean,
+): boolean {
   const { recipe } = MACHINES[m.kind];
 
-  deliver(f, m, produced);
   if (isDrill(m.kind)) {
+    deliver(f, m, produced);
     stepDrill(f, m, opts, produced);
-    return;
+    return false;
   }
+  if (!powered) return false;
+  deliver(f, m, produced);
 
   if (fedByHub) {
     for (const [r] of entries(recipe.inputs)) {
@@ -88,14 +96,14 @@ function stepMachine(
     }
   }
 
-  if (m.progress !== null) {
-    m.progress += 1;
-    if (m.progress >= craftSeconds(f, m.kind)) {
-      m.progress = null;
-      m.held += recipe.outputAmount;
-      deliver(f, m, produced);
-    }
+  if (m.progress === null) return false;
+  m.progress += 1;
+  if (m.progress >= craftSeconds(f, m.kind)) {
+    m.progress = null;
+    m.held += recipe.outputAmount;
+    deliver(f, m, produced);
   }
+  return true;
 }
 
 /**
@@ -142,12 +150,20 @@ export function simulate(
   const order = upstreamFirst(next);
   const hubFed = new Set(next.hubOutputs);
   for (let t = 0; t < ticks; t++) {
-    for (const m of order) stepMachine(next, m, hubFed.has(m.id), opts, produced);
+    const powered = next.battery > 0;
+    // Nothing can change without power or drills: skip the rest of the stretch.
+    if (!powered && !opts.drillsActive) break;
+    let worked = false;
+    for (const m of order) {
+      if (stepMachine(next, m, hubFed.has(m.id), opts, produced, powered)) worked = true;
+    }
+    if (worked) next.battery -= 1;
   }
   return { factory: next, produced };
 }
 
-export type MachineStatus = 'working' | 'starved' | 'blocked' | 'unlinked' | 'waiting-focus';
+export type MachineStatus =
+  'working' | 'starved' | 'blocked' | 'unlinked' | 'waiting-focus' | 'no-power';
 
 export const STATUS_TEXT: Record<MachineStatus, string> = {
   working: 'Working',
@@ -155,6 +171,7 @@ export const STATUS_TEXT: Record<MachineStatus, string> = {
   blocked: 'Output is backed up',
   unlinked: 'No output link',
   'waiting-focus': 'Waits for a focus session',
+  'no-power': 'No power: focus to recharge the battery',
 };
 
 /** A one-word summary for the UI and the renderer's status light. */
@@ -162,5 +179,6 @@ export function machineStatus(f: Factory, m: Machine, focusRunning: boolean): Ma
   if (m.output === null) return 'unlinked';
   if (m.held > 0 || machineOutput(f, m) === null) return 'blocked';
   if (isDrill(m.kind) && !focusRunning) return 'waiting-focus';
+  if (!isDrill(m.kind) && f.battery <= 0) return 'no-power';
   return m.progress !== null ? 'working' : 'starved';
 }

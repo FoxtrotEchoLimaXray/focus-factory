@@ -27,7 +27,7 @@ const loaded = loadWorld(storage, clock());
 const game = new Game(clock, loaded.world);
 const sounds = new SoundPlayer();
 game.onSfx = (name) => sounds.play(name, game.world.prefs);
-game.startLoop(); // the first tick catches up on offline progress (capped)
+game.startLoop(); // the first tick catches up on offline progress
 startAutosave(game, storage);
 if (loaded.message) game.showToast(loaded.message);
 registerServiceWorker(() =>

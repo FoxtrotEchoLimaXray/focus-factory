@@ -38,8 +38,16 @@ export const AWAY_REPORT_MS = 5 * 60_000;
 /** Timer events older than this (caught up after a gap) play no sound. */
 const FRESH_EVENT_MS = 10_000;
 
+/** "4 h 10 min" style, for battery amounts. */
+function hoursText(seconds: number): string {
+  const min = Math.round(seconds / 60);
+  const h = Math.floor(min / 60);
+  return h === 0 ? `${min} min` : min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`;
+}
+
 export function rewardText(r: RewardInfo): string {
   let text = `+${r.sparks} Sparks`;
+  if (r.charge > 0) text += ` · +${hoursText(r.charge)} power`;
   if (r.bonus > 0) text += ` · ${r.streak}-day streak +${Math.round(r.bonus * 100)}%`;
   if (r.softCapped) text += ' · daily full-reward time used up';
   if (r.setBonus) text += ' · set complete: +10 Coils, +2 Cores';
@@ -130,7 +138,7 @@ export class Game {
   }
 
   command(cmd: TimerCommand): void {
-    this.tick(); // capped catch-up first
+    this.tick(); // catch up first
     this.store.update((w) => commandWorld(w, cmd, this.clock()).world);
     this.tick();
     if (cmd === 'start') this.onSfx('start');
