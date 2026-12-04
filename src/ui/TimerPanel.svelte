@@ -1,0 +1,189 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { Game } from '../app/game';
+  import { LIMITS, remainingMs } from '../sim/timer';
+  import { formatClock } from './format';
+
+  let { game }: { game: Game } = $props();
+  // `game` is created once in main.ts and never replaced, so capturing it is fine.
+  // svelte-ignore state_referenced_locally
+  const gameState = game.state;
+
+  // Display refresh only (4 Hz). The simulation tick lives in Game.
+  let now = $state(Date.now());
+  const refresh = setInterval(() => (now = Date.now()), 250);
+  onDestroy(() => clearInterval(refresh));
+
+  const timer = $derived($gameState.timer);
+  const remaining = $derived(remainingMs(timer, now));
+  const progress = $derived(1 - remaining / timer.durationMs);
+  const clock = $derived(formatClock(remaining));
+  const label = $derived(timer.phase === 'focus' ? 'Focus' : 'Break');
+
+  $effect(() => {
+    document.title = timer.status === 'idle' ? 'Focus Factory' : `${clock} · ${label}`;
+  });
+
+  let showSettings = $state(false);
+
+  function onSetting(key: 'focusMinutes' | 'breakMinutes', e: Event) {
+    const value = Number((e.currentTarget as HTMLInputElement).value);
+    game.setSettings({ ...$gameState.settings, [key]: value });
+  }
+</script>
+
+<section class="panel" class:break={timer.phase === 'break'}>
+  <header>
+    <span class="phase">{label}</span>
+    <span class="sessions" title="Focus sessions completed">◆ {$gameState.completedFocusSessions}</span>
+  </header>
+
+  <div class="clock" class:paused={timer.status === 'paused'}>{clock}</div>
+  <div class="bar"><div class="fill" style:width="{progress * 100}%"></div></div>
+
+  <div class="buttons">
+    {#if timer.status === 'running'}
+      <button onclick={() => game.command('pause')}>Pause</button>
+    {:else}
+      <button class="primary" onclick={() => game.command('start')}>
+        {timer.status === 'paused' ? 'Resume' : 'Start'}
+      </button>
+    {/if}
+    <button onclick={() => game.command('skip')}>Skip</button>
+    {#if timer.status !== 'idle'}
+      <button onclick={() => game.command('reset')}>Reset</button>
+    {/if}
+    <button class="icon" aria-label="Settings" onclick={() => (showSettings = !showSettings)}
+      >⚙</button
+    >
+  </div>
+
+  {#if showSettings}
+    <div class="settings">
+      <label>
+        Focus (min)
+        <input
+          type="number"
+          min={LIMITS.focusMinutes.min}
+          max={LIMITS.focusMinutes.max}
+          value={$gameState.settings.focusMinutes}
+          onchange={(e) => onSetting('focusMinutes', e)}
+        />
+      </label>
+      <label>
+        Break (min)
+        <input
+          type="number"
+          min={LIMITS.breakMinutes.min}
+          max={LIMITS.breakMinutes.max}
+          value={$gameState.settings.breakMinutes}
+          onchange={(e) => onSetting('breakMinutes', e)}
+        />
+      </label>
+      <p class="hint">Changes apply from the next phase if one is running.</p>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .panel {
+    --accent: #e8794a;
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 240px;
+    padding: 12px 14px;
+    background: rgba(20, 22, 28, 0.92);
+    border: 2px solid #3a4050;
+    border-radius: 6px;
+    color: #e6e8ee;
+    font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  }
+  .panel.break {
+    --accent: #5fbf8a;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .phase {
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .sessions {
+    color: #9aa3b5;
+  }
+  .clock {
+    font-size: 48px;
+    text-align: center;
+    margin: 4px 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .clock.paused {
+    opacity: 0.5;
+  }
+  .bar {
+    height: 6px;
+    background: #2b303a;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    background: var(--accent);
+  }
+  .buttons {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  button {
+    flex: 1;
+    padding: 6px 0;
+    font: inherit;
+    font-size: 13px;
+    color: inherit;
+    background: #2b303a;
+    border: 1px solid #3a4050;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #343a46;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #14161c;
+  }
+  button.icon {
+    flex: 0 0 32px;
+  }
+  .settings {
+    margin-top: 10px;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  input {
+    width: 64px;
+    font: inherit;
+    color: inherit;
+    background: #2b303a;
+    border: 1px solid #3a4050;
+    border-radius: 4px;
+    padding: 2px 4px;
+  }
+  .hint {
+    margin: 0;
+    color: #9aa3b5;
+    font-size: 11px;
+  }
+</style>

@@ -10,3 +10,13 @@ body {
   position: fixed;
   inset: 0;
 }
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#ui > * {
+  pointer-events: auto;
+}
