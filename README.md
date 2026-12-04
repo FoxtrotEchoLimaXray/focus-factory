@@ -28,6 +28,10 @@ battery run down while you're "away", `dev.skip(1440)` jumps a day for streaks).
 (GitHub Pages, Netlify, an S3 bucket...). Installing as an app needs **HTTPS** (or
 `localhost`).
 
+**GitHub Pages:** `.github/workflows/deploy.yml` lints, tests, builds and publishes on every
+push to `main`. Enable it once under the repository's Settings → Pages → Source: "GitHub
+Actions". The app is then at `https://<user>.github.io/<repo>/`.
+
 - **Android / desktop Chrome or Edge:** open the site, then use "Install app" in the menu or
   address bar.
 - **iPhone / iPad (Safari):** Share → "Add to Home Screen".
