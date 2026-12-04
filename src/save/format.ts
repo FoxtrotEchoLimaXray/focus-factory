@@ -4,6 +4,8 @@
  *   v1  milestone 3 shape: no map deposits, no build window
  *   v2  adds factory.deposits and world.buildWindowEnd
  *   v3  adds world.stats, world.prefs and world.lastReward
+ *   v4  Pomodoro sets: settings.longBreakMinutes/sessionsPerSet,
+ *       timer.longBreak/setProgress, stats.setsCompleted, lastReward.setBonus
  *
  * To change the format: bump SAVE_VERSION, add a migration from the previous
  * version, and add a test that loads a save of the previous version.
@@ -14,7 +16,7 @@ import { RESOURCES } from '../sim/resources';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_PREFS, type World } from '../sim/world';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface SaveFile {
   version: number;
@@ -62,6 +64,21 @@ const migrations: Record<number, (save: Json) => Json> = {
         stats: emptyStats(),
         prefs: DEFAULT_PREFS,
         lastReward: null,
+      },
+    };
+  },
+  3: (save) => {
+    const world = save.world as Json;
+    const lastReward = world.lastReward as Json | null;
+    return {
+      ...save,
+      version: 4,
+      world: {
+        ...world,
+        settings: { ...(world.settings as Json), longBreakMinutes: 15, sessionsPerSet: 4 },
+        timer: { ...(world.timer as Json), longBreak: false, setProgress: 0 },
+        stats: { ...(world.stats as Json), setsCompleted: 0 },
+        lastReward: lastReward && { ...lastReward, setBonus: false },
       },
     };
   },
@@ -146,7 +163,8 @@ function isStats(x: unknown): boolean {
     isNum(x.totalFocusMinutes) &&
     isInt(x.bestStreak) &&
     isNum(x.rewardSparks) &&
-    isInventory(x.produced)
+    isInventory(x.produced) &&
+    isInt(x.setsCompleted)
   );
 }
 
@@ -162,12 +180,16 @@ function isWorld(x: unknown): x is World {
     isObj(settings) &&
     isNum(settings.focusMinutes) &&
     isNum(settings.breakMinutes) &&
+    isNum(settings.longBreakMinutes) &&
+    isInt(settings.sessionsPerSet) &&
     isObj(timer) &&
     (timer.phase === 'focus' || timer.phase === 'break') &&
     ['idle', 'running', 'paused'].includes(timer.status as string) &&
     isNum(timer.durationMs) &&
     (timer.runStartedAt === null || isNum(timer.runStartedAt)) &&
     isNum(timer.elapsedBeforeRunMs) &&
+    typeof timer.longBreak === 'boolean' &&
+    isInt(timer.setProgress) &&
     isObj(factory) &&
     isObj(factory.grid) &&
     isInt(factory.grid.cols) &&

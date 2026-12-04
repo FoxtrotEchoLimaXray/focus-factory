@@ -126,9 +126,15 @@ describe('Game feedback', () => {
     expect(played).toEqual([]);
   });
 
+  it('announces a completed set', () => {
+    expect(
+      rewardText({ at: 0, sparks: 100, streak: 1, bonus: 0, softCapped: false, setBonus: true }),
+    ).toBe('+100 Sparks · set complete: +10 Coils, +2 Cores');
+  });
+
   it('describes boosted and capped rewards', () => {
-    expect(rewardText({ at: 0, sparks: 120, streak: 3, bonus: 0.2, softCapped: true })).toBe(
-      '+120 Sparks · 3-day streak +20% · daily full-reward time used up',
-    );
+    expect(
+      rewardText({ at: 0, sparks: 120, streak: 3, bonus: 0.2, softCapped: true, setBonus: false }),
+    ).toBe('+120 Sparks · 3-day streak +20% · daily full-reward time used up');
   });
 });

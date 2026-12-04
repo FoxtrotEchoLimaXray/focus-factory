@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addResources, build, connect, HUB } from './factory';
+import { DEFAULT_TIMER_SETTINGS } from './timer';
 import { buildAt, depositCell, must, plainCell } from './testing';
 import {
   advanceWorld,
@@ -9,6 +10,7 @@ import {
   commandWorld,
   createWorld,
   factoryAction,
+  SET_BONUS,
   type World,
 } from './world';
 
@@ -206,7 +208,8 @@ describe('daily rules in the world', () => {
   });
 
   it('the soft cap reduces rewards past 4 hours in a day', () => {
-    let w = createWorld(day(1, 6));
+    // 5-minute long breaks so every session fits a 30-minute slot
+    let w = createWorld(day(1, 6), { ...DEFAULT_TIMER_SETTINGS, longBreakMinutes: 5 });
     for (let i = 0; i < 9; i++) w = sessionAt(w, day(1, 6) + i * 30 * MIN); // 225 min
     w = sessionAt(w, day(1, 6) + 9 * 30 * MIN);
     // 15 full minutes + 10 at 25% = 17.5 min -> 70 sparks
@@ -225,3 +228,28 @@ describe('daily rules in the world', () => {
     expect(w.stats.produced.spark).toBe(150 + 66);
   });
 });
+
+describe('Pomodoro sets in the world', () => {
+  it('the 4th session delivers the set bonus and opens a long build window', () => {
+    const morning = new Date(2026, 11, 1, 9).getTime(); // stay within one day: no streak bonus
+    let w = createWorld(morning);
+    let t = morning;
+    for (let i = 0; i < 4; i++) {
+      w = commandWorld(w, 'start', t).world;
+      t += 25 * MIN;
+      w = advanceWorld(w, t).world;
+      if (i < 3) {
+        expect(w.lastReward?.setBonus).toBe(false);
+        expect(buildWindowRemainingMs(w, t)).toBe(5 * MIN);
+        t += 5 * MIN;
+        w = advanceWorld(w, t).world;
+      }
+    }
+    expect(w.lastReward?.setBonus).toBe(true);
+    expect(w.factory.inventory).toEqual({ spark: 400, ...SET_BONUS_NO_SPARK });
+    expect(w.stats.setsCompleted).toBe(1);
+    expect(buildWindowRemainingMs(w, t)).toBe(15 * MIN);
+  });
+});
+
+const SET_BONUS_NO_SPARK = { coil: SET_BONUS.coil, core: SET_BONUS.core };

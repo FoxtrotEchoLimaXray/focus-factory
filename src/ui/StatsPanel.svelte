@@ -111,6 +111,9 @@
           stats.totalFocusMinutes * 60_000,
         )} focused
       </p>
+      <p>
+        {stats.setsCompleted} Pomodoro set{stats.setsCompleted === 1 ? '' : 's'} completed
+      </p>
       <p>{stats.rewardSparks} Sparks earned from focus</p>
       <p>
         Factory delivered:

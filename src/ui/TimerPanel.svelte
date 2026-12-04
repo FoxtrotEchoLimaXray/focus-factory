@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Game } from '../app/game';
-  import { LIMITS, remainingMs } from '../sim/timer';
+  import { LIMITS, remainingMs, type TimerSettings } from '../sim/timer';
   import { formatClock } from './format';
   import { movable, resetPanelPositions } from './movable';
 
@@ -16,7 +16,12 @@
   const remaining = $derived(remainingMs(timer, $now));
   const progress = $derived(1 - remaining / timer.durationMs);
   const clock = $derived(formatClock(remaining));
-  const label = $derived(timer.phase === 'focus' ? 'Focus' : 'Break');
+  const label = $derived(
+    timer.phase === 'focus' ? 'Focus' : timer.longBreak ? 'Long break' : 'Break',
+  );
+  const setSize = $derived($gameState.settings.sessionsPerSet);
+  // During the long break the finished set shows as full.
+  const setFilled = $derived(timer.longBreak ? setSize : timer.setProgress);
 
   $effect(() => {
     document.title = timer.status === 'idle' ? 'Focus Factory' : `${clock} · ${label}`;
@@ -24,7 +29,14 @@
 
   let showSettings = $state(false);
 
-  function onSetting(key: 'focusMinutes' | 'breakMinutes', e: Event) {
+  const FIELDS: { key: keyof TimerSettings; label: string }[] = [
+    { key: 'focusMinutes', label: 'Focus (min)' },
+    { key: 'breakMinutes', label: 'Break (min)' },
+    { key: 'longBreakMinutes', label: 'Long break (min)' },
+    { key: 'sessionsPerSet', label: 'Sessions per set' },
+  ];
+
+  function onSetting(key: keyof TimerSettings, e: Event) {
     const value = Number((e.currentTarget as HTMLInputElement).value);
     game.setSettings({ ...$gameState.settings, [key]: value });
   }
@@ -33,6 +45,15 @@
 <section class="panel" class:break={timer.phase === 'break'} use:movable={'timer'}>
   <header>
     <span class="phase">{label}</span>
+    <span
+      class="set"
+      title="Pomodoro set: every {setSize}th session earns a long break and a supply crate"
+      aria-label="{setFilled} of {setSize} sessions in this set"
+    >
+      {#each { length: setSize }, i (i)}
+        <i class:done={i < setFilled}></i>
+      {/each}
+    </span>
     <span class="sessions" title="Focus sessions completed">
       ◆ {$gameState.completedFocusSessions}
     </span>
@@ -60,26 +81,18 @@
 
   {#if showSettings}
     <div class="settings">
-      <label>
-        Focus (min)
-        <input
-          type="number"
-          min={LIMITS.focusMinutes.min}
-          max={LIMITS.focusMinutes.max}
-          value={$gameState.settings.focusMinutes}
-          onchange={(e) => onSetting('focusMinutes', e)}
-        />
-      </label>
-      <label>
-        Break (min)
-        <input
-          type="number"
-          min={LIMITS.breakMinutes.min}
-          max={LIMITS.breakMinutes.max}
-          value={$gameState.settings.breakMinutes}
-          onchange={(e) => onSetting('breakMinutes', e)}
-        />
-      </label>
+      {#each FIELDS as f (f.key)}
+        <label>
+          {f.label}
+          <input
+            type="number"
+            min={LIMITS[f.key].min}
+            max={LIMITS[f.key].max}
+            value={$gameState.settings[f.key]}
+            onchange={(e) => onSetting(f.key, e)}
+          />
+        </label>
+      {/each}
       <p class="hint">Changes apply from the next phase if one is running.</p>
       <label>
         Sound
@@ -141,6 +154,21 @@
     color: var(--accent);
     text-transform: uppercase;
     letter-spacing: 0.1em;
+  }
+  .set {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .set i {
+    width: 7px;
+    height: 7px;
+    border: 1px solid #9aa3b5;
+    transform: rotate(45deg);
+  }
+  .set i.done {
+    background: var(--accent);
+    border-color: var(--accent);
   }
   .sessions {
     color: #9aa3b5;

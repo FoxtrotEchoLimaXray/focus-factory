@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { serviceWorkerPlugin } from './build/pwa';
+import { serviceWorkerPlugin } from './build/pwa.ts';
 
 export default defineConfig({
   // Relative paths so the build works from any sub-folder (e.g. GitHub Pages).

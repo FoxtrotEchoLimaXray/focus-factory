@@ -39,6 +39,7 @@ export function rewardText(r: RewardInfo): string {
   let text = `+${r.sparks} Sparks`;
   if (r.bonus > 0) text += ` · ${r.streak}-day streak +${Math.round(r.bonus * 100)}%`;
   if (r.softCapped) text += ' · daily full-reward time used up';
+  if (r.setBonus) text += ' · set complete: +10 Coils, +2 Cores';
   return text;
 }
 

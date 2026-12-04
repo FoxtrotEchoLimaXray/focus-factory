@@ -3,6 +3,7 @@ import {
   advance,
   applySettings,
   createTimer,
+  DEFAULT_TIMER_SETTINGS,
   dispatch,
   elapsedMs,
   remainingMs,
@@ -13,7 +14,7 @@ import {
 
 const MIN = 60_000;
 const T0 = 1_700_000_000_000;
-const settings: TimerSettings = { focusMinutes: 25, breakMinutes: 5 };
+const settings: TimerSettings = DEFAULT_TIMER_SETTINGS; // 25 / 5 / 15, sets of 4
 
 function started(at = T0): TimerState {
   return dispatch(createTimer(settings), settings, 'start', at).state;
@@ -65,7 +66,9 @@ describe('pause / resume', () => {
     s = dispatch(s, settings, 'pause', T0 + 10 * MIN).state;
     s = dispatch(s, settings, 'start', T0 + 20 * MIN).state; // 10 min paused
     const { events } = advance(s, settings, T0 + 36 * MIN);
-    expect(events).toEqual([{ type: 'focusCompleted', at: T0 + 35 * MIN, durationMs: 25 * MIN }]);
+    expect(events).toEqual([
+      { type: 'focusCompleted', at: T0 + 35 * MIN, durationMs: 25 * MIN, completesSet: false },
+    ]);
   });
 });
 
@@ -79,7 +82,9 @@ describe('phase transitions', () => {
 
   it('focus completes exactly at its end time and the break starts then', () => {
     const r = advance(started(), settings, T0 + 25 * MIN);
-    expect(r.events).toEqual([{ type: 'focusCompleted', at: T0 + 25 * MIN, durationMs: 25 * MIN }]);
+    expect(r.events).toEqual([
+      { type: 'focusCompleted', at: T0 + 25 * MIN, durationMs: 25 * MIN, completesSet: false },
+    ]);
     expect(r.state.phase).toBe('break');
     expect(r.state.status).toBe('running');
     expect(r.state.runStartedAt).toBe(T0 + 25 * MIN);
@@ -94,7 +99,7 @@ describe('phase transitions', () => {
   it('a long absence completes focus and break, then waits idle for the next focus', () => {
     const r = advance(started(), settings, T0 + 8 * 60 * MIN);
     expect(r.events).toEqual([
-      { type: 'focusCompleted', at: T0 + 25 * MIN, durationMs: 25 * MIN },
+      { type: 'focusCompleted', at: T0 + 25 * MIN, durationMs: 25 * MIN, completesSet: false },
       { type: 'breakCompleted', at: T0 + 30 * MIN },
     ]);
     expect(r.state.phase).toBe('focus');
@@ -138,29 +143,101 @@ describe('reset', () => {
 
 describe('settings', () => {
   it('apply immediately to an idle phase', () => {
-    const s = applySettings(createTimer(settings), { focusMinutes: 50, breakMinutes: 10 });
+    const s = applySettings(createTimer(settings), {
+      ...settings,
+      focusMinutes: 50,
+      breakMinutes: 10,
+    });
     expect(remainingMs(s, T0)).toBe(50 * MIN);
   });
 
   it('do not change a phase that is already running', () => {
-    const s = applySettings(started(), { focusMinutes: 50, breakMinutes: 10 });
+    const s = applySettings(started(), { ...settings, focusMinutes: 50, breakMinutes: 10 });
     expect(remainingMs(s, T0)).toBe(25 * MIN);
   });
 
   it('are used for the next phase', () => {
-    const next: TimerSettings = { focusMinutes: 25, breakMinutes: 10 };
+    const next: TimerSettings = { ...settings, breakMinutes: 10 };
     const r = advance(started(), next, T0 + 25 * MIN);
     expect(remainingMs(r.state, T0 + 25 * MIN)).toBe(10 * MIN);
   });
 
   it('are clamped to sane ranges', () => {
-    expect(sanitizeSettings({ focusMinutes: 0, breakMinutes: 999 })).toEqual({
+    expect(sanitizeSettings({ ...settings, focusMinutes: 0, breakMinutes: 999 })).toEqual({
       focusMinutes: 1,
       breakMinutes: 60,
+      longBreakMinutes: 15,
+      sessionsPerSet: 4,
     });
-    expect(sanitizeSettings({ focusMinutes: NaN, breakMinutes: 4.6 })).toEqual({
+    expect(sanitizeSettings({ ...settings, focusMinutes: NaN, breakMinutes: 4.6 })).toEqual({
       focusMinutes: 1,
       breakMinutes: 5,
+      longBreakMinutes: 15,
+      sessionsPerSet: 4,
     });
+  });
+});
+
+describe('Pomodoro sets', () => {
+  /** Complete `n` focus sessions back to back (each followed by its break). */
+  function sessions(n: number, s: TimerState = createTimer(settings), t0 = T0) {
+    let state = s;
+    let t = t0;
+    const events = [];
+    for (let i = 0; i < n; i++) {
+      state = dispatch(state, settings, 'start', t).state;
+      const r = advance(state, settings, t + 25 * MIN);
+      events.push(...r.events);
+      state = r.state;
+      t += 25 * MIN;
+      if (i < n - 1) {
+        const b = advance(state, settings, t + state.durationMs);
+        state = b.state;
+        t += 15 * MIN;
+      }
+    }
+    return { state, events };
+  }
+
+  it('every 4th completed focus gets a long break and completes the set', () => {
+    const three = sessions(3);
+    expect(three.state).toMatchObject({ phase: 'break', longBreak: false, setProgress: 3 });
+    expect(remainingMs(three.state, Infinity)).toBe(0);
+
+    const four = sessions(4);
+    expect(four.state).toMatchObject({ phase: 'break', longBreak: true, setProgress: 0 });
+    expect(four.state.durationMs).toBe(15 * MIN);
+    expect(
+      four.events.filter((e) => e.type === 'focusCompleted').map((e) => e.completesSet),
+    ).toEqual([false, false, false, true]);
+  });
+
+  it('after the long break a new set starts', () => {
+    const four = sessions(4);
+    const after = advance(four.state, settings, Number.MAX_SAFE_INTEGER).state;
+    expect(after).toMatchObject({
+      phase: 'focus',
+      status: 'idle',
+      longBreak: false,
+      setProgress: 0,
+    });
+  });
+
+  it('skipped focus sessions do not count towards the set', () => {
+    let s = sessions(2).state; // in a break, progress 2
+    s = dispatch(s, settings, 'skip', T0 + 66 * MIN).state; // skip the break
+    s = dispatch(s, settings, 'start', T0 + 66 * MIN).state;
+    s = dispatch(s, settings, 'skip', T0 + 67 * MIN).state; // skip a focus
+    expect(s).toMatchObject({ phase: 'break', longBreak: false, setProgress: 2 });
+  });
+
+  it('respects a custom set size and long-break length', () => {
+    const custom = { ...settings, sessionsPerSet: 2, longBreakMinutes: 30 };
+    let s = dispatch(createTimer(custom), custom, 'start', T0).state;
+    s = advance(s, custom, T0 + 30 * MIN).state; // focus 1 + its break
+    s = dispatch(s, custom, 'start', T0 + 30 * MIN).state;
+    const r = advance(s, custom, T0 + 55 * MIN);
+    expect(r.state).toMatchObject({ longBreak: true });
+    expect(r.state.durationMs).toBe(30 * MIN);
   });
 });

@@ -3,6 +3,7 @@ import { DEFAULT_SEED, generateDeposits } from '../sim/deposits';
 import { connect, HUB } from '../sim/factory';
 import { buildAt, must, richFactory } from '../sim/testing';
 import { emptyStats } from '../sim/daily';
+import { DEFAULT_TIMER_SETTINGS } from '../sim/timer';
 import { commandWorld, createWorld, DEFAULT_PREFS, type World } from '../sim/world';
 import { deserialize, SAVE_VERSION, serialize } from './format';
 
@@ -77,7 +78,12 @@ describe('loading an older save (v1, milestone 3)', () => {
   it('keeps all v1 progress', () => {
     if (r.status !== 'ok') throw new Error(r.status);
     const w = r.world;
-    expect(w.settings).toEqual({ focusMinutes: 30, breakMinutes: 5 });
+    expect(w.settings).toEqual({
+      focusMinutes: 30,
+      breakMinutes: 5,
+      longBreakMinutes: 15,
+      sessionsPerSet: 4,
+    });
     expect(w.timer.status).toBe('paused');
     expect(w.timer.elapsedBeforeRunMs).toBe(600_000);
     expect(w.factory.inventory).toEqual({ spark: 12, coil: 3, core: 0 });
@@ -104,10 +110,16 @@ describe('loading an older save (v1, milestone 3)', () => {
 
 /** A save as milestone 5 wrote it (format v2): no stats, prefs or lastReward. */
 function v2Save(): string {
-  const w = sampleWorld() as Partial<World>;
+  const w = structuredClone(sampleWorld()) as Partial<World>;
   delete w.stats;
   delete w.prefs;
   delete w.lastReward;
+  const settings = w.settings as Partial<World['settings']>;
+  delete settings.longBreakMinutes;
+  delete settings.sessionsPerSet;
+  const timer = w.timer as Partial<World['timer']>;
+  delete timer.longBreak;
+  delete timer.setProgress;
   return JSON.stringify({ version: 2, savedAt: T0, world: w });
 }
 
@@ -121,6 +133,29 @@ describe('loading an older save (v2, milestone 5)', () => {
     expect(r.world.stats).toEqual(emptyStats());
     expect(r.world.prefs).toEqual(DEFAULT_PREFS);
     expect(r.world.lastReward).toBeNull();
+  });
+});
+
+/** A save as the streak update wrote it (format v3): no Pomodoro sets yet. */
+function v3Save(): string {
+  const w = structuredClone(sampleWorld()) as unknown as Record<string, Record<string, unknown>>;
+  delete w.settings.longBreakMinutes;
+  delete w.settings.sessionsPerSet;
+  delete w.timer.longBreak;
+  delete w.timer.setProgress;
+  delete w.stats.setsCompleted;
+  return JSON.stringify({ version: 3, savedAt: T0, world: w });
+}
+
+describe('loading an older save (v3, before Pomodoro sets)', () => {
+  it('upgrades with default set settings and a fresh set', () => {
+    const r = deserialize(v3Save());
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.migratedFrom).toBe(3);
+    expect(r.world.settings).toEqual(DEFAULT_TIMER_SETTINGS);
+    expect(r.world.timer).toEqual(sampleWorld().timer);
+    expect(r.world.stats.setsCompleted).toBe(0);
+    expect(r.world.factory).toEqual(sampleWorld().factory);
   });
 });
 

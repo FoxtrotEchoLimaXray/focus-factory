@@ -27,6 +27,8 @@ export interface Stats {
   rewardSparks: number;
   /** Everything machines delivered to the hub (incl. drills). */
   produced: Inventory;
+  /** Completed Pomodoro sets. */
+  setsCompleted: number;
 }
 
 export function emptyStats(): Stats {
@@ -36,6 +38,7 @@ export function emptyStats(): Stats {
     bestStreak: 0,
     rewardSparks: 0,
     produced: emptyInventory(),
+    setsCompleted: 0,
   };
 }
 

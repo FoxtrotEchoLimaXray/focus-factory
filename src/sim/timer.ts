@@ -13,13 +13,23 @@ export type TimerStatus = 'idle' | 'running' | 'paused';
 export interface TimerSettings {
   focusMinutes: number;
   breakMinutes: number;
+  /** Break after every `sessionsPerSet`-th completed focus session. */
+  longBreakMinutes: number;
+  sessionsPerSet: number;
 }
 
-export const DEFAULT_TIMER_SETTINGS: TimerSettings = { focusMinutes: 25, breakMinutes: 5 };
+export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
+  focusMinutes: 25,
+  breakMinutes: 5,
+  longBreakMinutes: 15,
+  sessionsPerSet: 4,
+};
 
 export const LIMITS = {
   focusMinutes: { min: 1, max: 120 },
   breakMinutes: { min: 1, max: 60 },
+  longBreakMinutes: { min: 1, max: 60 },
+  sessionsPerSet: { min: 2, max: 8 },
 } as const;
 
 export interface TimerState {
@@ -31,10 +41,14 @@ export interface TimerState {
   runStartedAt: number | null;
   /** Time already spent in this phase before the current running stretch. */
   elapsedBeforeRunMs: number;
+  /** True during the long break that ends a set. */
+  longBreak: boolean;
+  /** Completed focus sessions in the current set (resets when a set completes). */
+  setProgress: number;
 }
 
 export type TimerEvent =
-  | { type: 'focusCompleted'; at: number; durationMs: number }
+  | { type: 'focusCompleted'; at: number; durationMs: number; completesSet: boolean }
   | { type: 'breakCompleted'; at: number }
   | { type: 'skipped'; phase: Phase; at: number };
 
@@ -53,39 +67,46 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export function sanitizeSettings(s: TimerSettings): TimerSettings {
+  const field = (k: keyof TimerSettings) =>
+    clamp(s[k] ?? DEFAULT_TIMER_SETTINGS[k], LIMITS[k].min, LIMITS[k].max);
   return {
-    focusMinutes: clamp(s.focusMinutes, LIMITS.focusMinutes.min, LIMITS.focusMinutes.max),
-    breakMinutes: clamp(s.breakMinutes, LIMITS.breakMinutes.min, LIMITS.breakMinutes.max),
+    focusMinutes: field('focusMinutes'),
+    breakMinutes: field('breakMinutes'),
+    longBreakMinutes: field('longBreakMinutes'),
+    sessionsPerSet: field('sessionsPerSet'),
   };
 }
 
-export function phaseDurationMs(settings: TimerSettings, phase: Phase): number {
+/** Duration of a phase; `long` picks the long break. */
+export function phaseDurationMs(settings: TimerSettings, phase: Phase, long = false): number {
   const s = sanitizeSettings(settings);
-  return (phase === 'focus' ? s.focusMinutes : s.breakMinutes) * MINUTE;
+  if (phase === 'focus') return s.focusMinutes * MINUTE;
+  return (long ? s.longBreakMinutes : s.breakMinutes) * MINUTE;
 }
 
-function idle(settings: TimerSettings, phase: Phase): TimerState {
+/** Where the timer stands within a set; carried from phase to phase. */
+interface SetInfo {
+  longBreak: boolean;
+  setProgress: number;
+}
+
+function idle(settings: TimerSettings, phase: Phase, set: SetInfo): TimerState {
   return {
     phase,
     status: 'idle',
-    durationMs: phaseDurationMs(settings, phase),
+    durationMs: phaseDurationMs(settings, phase, set.longBreak),
     runStartedAt: null,
     elapsedBeforeRunMs: 0,
+    ...set,
   };
 }
 
-function running(settings: TimerSettings, phase: Phase, startedAt: number): TimerState {
-  return {
-    phase,
-    status: 'running',
-    durationMs: phaseDurationMs(settings, phase),
-    runStartedAt: startedAt,
-    elapsedBeforeRunMs: 0,
-  };
+function running(settings: TimerSettings, phase: Phase, startedAt: number, set: SetInfo) {
+  return { ...idle(settings, phase, set), status: 'running' as const, runStartedAt: startedAt };
 }
 
 export function createTimer(settings: TimerSettings = DEFAULT_TIMER_SETTINGS): TimerState {
-  return idle(settings, 'focus');
+  return idle(settings, 'focus', { longBreak: false, setProgress: 0 });
 }
 
 export function elapsedMs(s: TimerState, now: number): number {
@@ -102,6 +123,7 @@ export function remainingMs(s: TimerState, now: number): number {
 /**
  * Bring the state up to `now`, completing any phases that ended in between.
  * - Focus ends -> a break starts automatically at the exact moment focus ended.
+ *   Every `sessionsPerSet`-th completed focus gets a long break and completes a set.
  * - Break ends -> the next focus waits (idle) until the player presses start.
  * Events carry the exact end timestamps, not `now`.
  */
@@ -112,11 +134,21 @@ export function advance(s: TimerState, settings: TimerSettings, now: number): Ti
     const endAt = state.runStartedAt + state.durationMs - state.elapsedBeforeRunMs;
     if (now < endAt) break;
     if (state.phase === 'focus') {
-      events.push({ type: 'focusCompleted', at: endAt, durationMs: state.durationMs });
-      state = running(settings, 'break', endAt);
+      const progress = state.setProgress + 1;
+      const completesSet = progress >= sanitizeSettings(settings).sessionsPerSet;
+      events.push({
+        type: 'focusCompleted',
+        at: endAt,
+        durationMs: state.durationMs,
+        completesSet,
+      });
+      state = running(settings, 'break', endAt, {
+        longBreak: completesSet,
+        setProgress: completesSet ? 0 : progress,
+      });
     } else {
       events.push({ type: 'breakCompleted', at: endAt });
-      state = idle(settings, 'focus');
+      state = idle(settings, 'focus', { longBreak: false, setProgress: state.setProgress });
     }
   }
   return { state, events };
@@ -149,13 +181,22 @@ export function dispatch(
       };
 
     case 'reset':
-      return { state: idle(settings, state.phase), events };
+      return {
+        state: idle(settings, state.phase, {
+          longBreak: state.longBreak,
+          setProgress: state.setProgress,
+        }),
+        events,
+      };
 
     case 'skip': {
-      // Skipping never grants a focus reward: only `focusCompleted` does.
+      // Skipping never grants a reward or counts towards a set.
       events.push({ type: 'skipped', phase: state.phase, at: now });
+      const set = { longBreak: false, setProgress: state.setProgress };
       const next =
-        state.phase === 'focus' ? running(settings, 'break', now) : idle(settings, 'focus');
+        state.phase === 'focus'
+          ? running(settings, 'break', now, set)
+          : idle(settings, 'focus', set);
       return { state: next, events };
     }
   }
@@ -164,5 +205,5 @@ export function dispatch(
 /** New settings apply immediately only to a phase that hasn't started yet. */
 export function applySettings(s: TimerState, settings: TimerSettings): TimerState {
   if (s.status !== 'idle') return s;
-  return { ...s, durationMs: phaseDurationMs(settings, s.phase) };
+  return { ...s, durationMs: phaseDurationMs(settings, s.phase, s.longBreak) };
 }

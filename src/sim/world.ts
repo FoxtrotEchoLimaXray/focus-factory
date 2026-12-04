@@ -69,7 +69,12 @@ export interface RewardInfo {
   bonus: number;
   /** True if part of the session was past the daily full-reward amount. */
   softCapped: boolean;
+  /** True if this session completed a Pomodoro set (supply crate delivered). */
+  setBonus: boolean;
 }
+
+/** Delivered when a Pomodoro set (e.g. 4 focus sessions) is completed. */
+export const SET_BONUS: Inventory = { spark: 0, coil: 10, core: 2 };
 
 export interface WorldResult {
   world: World;
@@ -129,17 +134,29 @@ function rewardFocus(w: World, at: number, durationMs: number): World {
       streak,
       bonus: streakBonus(streak),
       softCapped: before + minutes > DAILY_FULL_MINUTES,
+      setBonus: false,
     },
   };
 }
 
 function applyEvent(w: World, e: TimerEvent): World {
   switch (e.type) {
-    case 'focusCompleted':
+    case 'focusCompleted': {
+      let next = rewardFocus(w, e.at, e.durationMs);
+      if (e.completesSet) {
+        next = {
+          ...next,
+          factory: addResources(next.factory, SET_BONUS),
+          stats: { ...next.stats, setsCompleted: next.stats.setsCompleted + 1 },
+          lastReward: next.lastReward && { ...next.lastReward, setBonus: true },
+        };
+      }
+      // The build window lasts as long as the break that follows: long after a set.
       return {
-        ...rewardFocus(w, e.at, e.durationMs),
-        buildWindowEnd: e.at + phaseDurationMs(w.settings, 'break'),
+        ...next,
+        buildWindowEnd: e.at + phaseDurationMs(w.settings, 'break', e.completesSet),
       };
+    }
     case 'skipped':
       // Skipping a focus must not open a window; skipping a break closes it.
       return { ...w, buildWindowEnd: null };
