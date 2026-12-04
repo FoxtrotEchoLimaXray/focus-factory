@@ -27,8 +27,14 @@ function loadWorker(files: string[], version = 'v1') {
     },
     keys: async () => [...stores.keys()],
     delete: async (name: string) => stores.delete(name),
-    match: async (req: string | { url: string }) => {
+    // Like a server sending "Vary: Origin": CORS requests carry an Origin header the
+    // precache requests did not, so they only match with ignoreVary.
+    match: async (
+      req: string | { url: string; mode?: string },
+      opts?: { ignoreVary?: boolean },
+    ) => {
       const url = typeof req === 'string' ? req : req.url;
+      if (typeof req !== 'string' && req.mode === 'cors' && !opts?.ignoreVary) return undefined;
       for (const store of stores.values()) {
         for (const [k, v] of store) if (new URL(k, 'https://x.test/app/').href === url) return v;
       }

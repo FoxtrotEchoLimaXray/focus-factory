@@ -43,14 +43,17 @@ self.addEventListener('activate', (event) => {
 
 // Cache first: the app is fully static, and a new version arrives as a new
 // worker with a new cache (it takes over the next time the app is opened).
+// ignoreVary: some servers (vite preview) send "Vary: Origin", and module scripts
+// are requested with an Origin header that the precache requests lacked, so a
+// strict match would miss every script when offline.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
-    event.respondWith(caches.match(INDEX).then((hit) => hit || fetch(req)));
+    event.respondWith(caches.match(INDEX, { ignoreVary: true }).then((hit) => hit || fetch(req)));
     return;
   }
-  event.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)));
+  event.respondWith(caches.match(req, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || fetch(req)));
 });
 `;
 }
