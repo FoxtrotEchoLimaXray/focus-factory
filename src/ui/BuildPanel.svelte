@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Game } from '../app/game';
-  import { canAfford, LAND_COSTS, nextExpansion } from '../sim/factory';
+  import { canAfford, craftSeconds, LAND_COSTS, nextExpansion } from '../sim/factory';
+  import { isUnlocked, MACHINE_UNLOCKS, RESEARCH } from '../sim/research';
   import { hasAtLeast } from '../sim/resources';
   import { MACHINE_KINDS, MACHINES, ratesPerMinute, type MachineKind } from '../sim/machines';
   import { entries, RESOURCE_NAMES, type Inventory } from '../sim/resources';
@@ -23,7 +24,10 @@
   const placing = $derived($ui.mode.type === 'place' ? $ui.mode.kind : null);
   const expansion = $derived(nextExpansion($world.factory));
   const canExpand = $derived(
-    canBuild && expansion !== null && hasAtLeast($world.factory.inventory, expansion.cost),
+    canBuild &&
+      expansion !== null &&
+      !expansion.needsSurveying &&
+      hasAtLeast($world.factory.inventory, expansion.cost),
   );
 
   function list(inv: Partial<Inventory>): string {
@@ -63,7 +67,9 @@
       </p>
     {/if}
     <div class="land">
-      {#if expansion}
+      {#if expansion?.needsSurveying}
+        <p class="muted">🔒 Research Surveying to expand further.</p>
+      {:else if expansion}
         <button
           class="item"
           disabled={!canExpand}
@@ -83,14 +89,21 @@
     <ul>
       {#each MACHINE_KINDS as kind (kind)}
         {@const def = MACHINES[kind]}
-        {@const rates = ratesPerMinute(kind)}
+        {@const rates = ratesPerMinute(kind, craftSeconds($world.factory, kind))}
         {@const affordable = canAfford($world.factory, kind)}
+        {@const unlocked = isUnlocked($world.factory.research, kind)}
         <li>
           <button
             class="item"
             class:active={placing === kind}
-            disabled={!canBuild || !affordable}
-            title={!canBuild ? 'Build window is closed' : !affordable ? 'Not enough resources' : ''}
+            disabled={!canBuild || !affordable || !unlocked}
+            title={!unlocked
+              ? 'Needs research'
+              : !canBuild
+                ? 'Build window is closed'
+                : !affordable
+                  ? 'Not enough resources'
+                  : ''}
             onclick={() => choose(kind)}
           >
             <span class="name">{def.name}</span>
@@ -103,7 +116,11 @@
                 {RESOURCE_NAMES[def.recipe.output]} / min
               {/if}
             </span>
-            <span class="cost">Cost: {list(def.cost)}</span>
+            {#if unlocked}
+              <span class="cost">Cost: {list(def.cost)}</span>
+            {:else}
+              <span class="muted">🔒 Research {RESEARCH[MACHINE_UNLOCKS[kind]!].name}</span>
+            {/if}
           </button>
         </li>
       {/each}

@@ -80,12 +80,15 @@ export function sparksForFocus(durationMs: number): number {
 }
 
 /** Items per minute a machine produces / consumes when running non-stop. */
-export function ratesPerMinute(kind: MachineKind): {
+export function ratesPerMinute(
+  kind: MachineKind,
+  seconds = MACHINES[kind].recipe.seconds,
+): {
   output: number;
   inputs: Partial<Inventory>;
 } {
   const { recipe } = MACHINES[kind];
-  const perMin = 60 / recipe.seconds;
+  const perMin = 60 / seconds;
   const inputs: Partial<Inventory> = {};
   for (const [r, n] of Object.entries(recipe.inputs) as [Resource, number][]) {
     inputs[r] = n * perMin;

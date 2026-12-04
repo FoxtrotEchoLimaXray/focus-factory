@@ -1,6 +1,7 @@
 import {
   HUB,
   cloneFactory,
+  craftSeconds,
   getMachine,
   machineOutput,
   type Factory,
@@ -89,7 +90,7 @@ function stepMachine(
 
   if (m.progress !== null) {
     m.progress += 1;
-    if (m.progress >= recipe.seconds) {
+    if (m.progress >= craftSeconds(f, m.kind)) {
       m.progress = null;
       m.held += recipe.outputAmount;
       deliver(f, m, produced);

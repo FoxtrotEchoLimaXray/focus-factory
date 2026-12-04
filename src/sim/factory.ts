@@ -10,6 +10,16 @@ import {
 } from './grid';
 import { DEFAULT_SEED, depositAt, generateDeposits, type Deposit } from './deposits';
 import { isDrill, MACHINES, type MachineKind } from './machines';
+import {
+  isUnlocked,
+  LAND_LEVELS_BEFORE_SURVEYING,
+  MACHINE_UNLOCKS,
+  RESEARCH,
+  researchEffects,
+  scaledSeconds,
+  type ResearchEffects,
+  type ResearchId,
+} from './research';
 import { emptyInventory, hasAtLeast, subtract, type Inventory, type Resource } from './resources';
 
 export const HUB = 'hub' as const;
@@ -36,6 +46,8 @@ export interface Factory {
   land: Rect;
   /** Expansions bought so far (indexes LAND_COSTS). */
   landLevel: number;
+  /** Completed research projects. */
+  research: ResearchId[];
   deposits: Deposit[];
   inventory: Inventory;
   machines: Machine[];
@@ -75,6 +87,7 @@ export function createFactory(grid: GridSize = DEFAULT_GRID, seed = DEFAULT_SEED
     hubCell,
     land,
     landLevel: 0,
+    research: [],
     deposits: generateDeposits(grid, hubCell, seed, land),
     inventory: emptyInventory(),
     machines: [],
@@ -124,20 +137,31 @@ export function nodeCell(f: Factory, id: NodeId): Cell | null {
   return id === HUB ? f.hubCell : (getMachine(f, id)?.cell ?? null);
 }
 
-/** Reach of a belt between two nodes. */
-export function linkRange(from: NodeId, to: NodeId): number {
-  return from === HUB || to === HUB ? HUB_LINK_RANGE : LINK_RANGE;
+export function effects(f: Factory): ResearchEffects {
+  return researchEffects(f.research);
+}
+
+/** Reach of a belt between two nodes, including research bonuses. */
+export function linkRange(f: Factory, from: NodeId, to: NodeId): number {
+  const base = from === HUB || to === HUB ? HUB_LINK_RANGE : LINK_RANGE;
+  return base + effects(f).rangeBonus;
 }
 
 /** Could a belt from `from` reach a node standing on `cell`? */
 export function inLinkRange(f: Factory, from: NodeId, to: NodeId, cell: Cell): boolean {
   const a = nodeCell(f, from);
-  return a !== null && tileDistance(a, cell) <= linkRange(from, to);
+  return a !== null && tileDistance(a, cell) <= linkRange(f, from, to);
 }
 
-function tooFar(from: NodeId, to: NodeId): string {
-  const r = linkRange(from, to);
-  return `Too far: belts reach ${r} tiles${r === HUB_LINK_RANGE ? ' from the Hub' : ''}.`;
+function tooFar(f: Factory, from: NodeId, to: NodeId): string {
+  const hub = from === HUB || to === HUB;
+  return `Too far: belts reach ${linkRange(f, from, to)} tiles${hub ? ' from the Hub' : ''}.`;
+}
+
+/** Craft time of a machine in seconds, after research. */
+export function craftSeconds(f: Factory, kind: MachineKind): number {
+  const base = MACHINES[kind].recipe.seconds;
+  return isDrill(kind) ? base : scaledSeconds(base, effects(f));
 }
 
 export function canAfford(f: Factory, kind: MachineKind): boolean {
@@ -155,6 +179,9 @@ function placementProblem(f: Factory, cell: Cell): string | null {
 export function build(f: Factory, kind: MachineKind, cell: Cell): Result<Factory> {
   const problem = placementProblem(f, cell);
   if (problem) return { ok: false, reason: problem };
+  if (!isUnlocked(f.research, kind)) {
+    return { ok: false, reason: `Research ${RESEARCH[MACHINE_UNLOCKS[kind]!].name} first.` };
+  }
   if (isDrill(kind) && !depositAt(f.deposits, cell)) {
     return { ok: false, reason: 'Drills must sit on a deposit.' };
   }
@@ -197,7 +224,7 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
     const dst = to === HUB ? undefined : getMachine(f, to);
     if (to === HUB || !dst) return { ok: false, reason: 'Unknown target.' };
     if (f.hubOutputs.includes(to)) return { ok: true, value: f };
-    if (!inLinkRange(f, HUB, to, dst.cell)) return { ok: false, reason: tooFar(HUB, to) };
+    if (!inLinkRange(f, HUB, to, dst.cell)) return { ok: false, reason: tooFar(f, HUB, to) };
     const next = cloneFactory(f);
     next.hubOutputs.push(to);
     return { ok: true, value: next };
@@ -216,7 +243,8 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
     if (reaches(f, to, from)) return { ok: false, reason: 'That link would make a loop.' };
   }
   const target = nodeCell(f, to);
-  if (!target || !inLinkRange(f, from, to, target)) return { ok: false, reason: tooFar(from, to) };
+  if (!target || !inLinkRange(f, from, to, target))
+    return { ok: false, reason: tooFar(f, from, to) };
 
   const next = cloneFactory(f);
   getMachine(next, from)!.output = to;
@@ -258,7 +286,7 @@ function dropOutOfRange(f: Factory, id: number): void {
   const fits = (from: NodeId, to: NodeId) => {
     const a = nodeCell(f, from);
     const b = nodeCell(f, to);
-    return a !== null && b !== null && tileDistance(a, b) <= linkRange(from, to);
+    return a !== null && b !== null && tileDistance(a, b) <= linkRange(f, from, to);
   };
   if (m.output !== null && !fits(id, m.output)) m.output = null;
   for (const other of f.machines) {
@@ -309,21 +337,51 @@ export function removeMachine(f: Factory, id: number): Result<Factory> {
 }
 
 /** The next expansion, or null when all land is owned. */
-export function nextExpansion(f: Factory): { land: Rect; cost: Partial<Inventory> } | null {
+export function nextExpansion(
+  f: Factory,
+): { land: Rect; cost: Partial<Inventory>; needsSurveying: boolean } | null {
   const land = growRect(f.land, f.grid);
   if (sameRect(land, f.land)) return null;
   const cost = LAND_COSTS[Math.min(f.landLevel, LAND_COSTS.length - 1)];
-  return { land, cost };
+  const needsSurveying = f.landLevel >= LAND_LEVELS_BEFORE_SURVEYING && !effects(f).surveying;
+  return { land, cost, needsSurveying };
 }
 
 export function expandLand(f: Factory): Result<Factory> {
   const next = nextExpansion(f);
   if (!next) return { ok: false, reason: 'All land is already yours.' };
+  if (next.needsSurveying) return { ok: false, reason: 'Research Surveying first.' };
   if (!hasAtLeast(f.inventory, next.cost)) return { ok: false, reason: 'Not enough resources.' };
   const out = cloneFactory(f);
   out.inventory = subtract(out.inventory, next.cost);
   out.land = next.land;
   out.landLevel += 1;
+  return { ok: true, value: out };
+}
+
+export type ResearchState = 'done' | 'available' | 'locked';
+
+export function researchState(f: Factory, id: ResearchId): ResearchState {
+  if (f.research.includes(id)) return 'done';
+  return RESEARCH[id].requires.every((r) => f.research.includes(r)) ? 'available' : 'locked';
+}
+
+export function research(f: Factory, id: ResearchId): Result<Factory> {
+  const def = RESEARCH[id];
+  if (!def) return { ok: false, reason: 'Unknown research.' };
+  const state = researchState(f, id);
+  if (state === 'done') return { ok: false, reason: `${def.name} is already researched.` };
+  if (state === 'locked') {
+    const missing = def.requires.filter((r) => !f.research.includes(r));
+    return {
+      ok: false,
+      reason: `Research ${missing.map((r) => RESEARCH[r].name).join(', ')} first.`,
+    };
+  }
+  if (!hasAtLeast(f.inventory, def.cost)) return { ok: false, reason: 'Not enough resources.' };
+  const out = cloneFactory(f);
+  out.inventory = subtract(out.inventory, def.cost);
+  out.research.push(id);
   return { ok: true, value: out };
 }
 

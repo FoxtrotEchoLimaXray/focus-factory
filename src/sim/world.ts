@@ -6,7 +6,7 @@
  * lands at the moment the session ended, even if we're catching up hours
  * later. Live play and offline catch-up both go through advanceWorld().
  */
-import { addResources, createFactory, type Factory, type Result } from './factory';
+import { addResources, createFactory, effects, type Factory, type Result } from './factory';
 import {
   addProduced,
   DAILY_FULL_MINUTES,
@@ -76,6 +76,12 @@ export interface RewardInfo {
 /** Delivered when a Pomodoro set (e.g. 4 focus sessions) is completed. */
 export const SET_BONUS: Inventory = { spark: 0, coil: 10, core: 2 };
 
+/** The set crate, after research. */
+export function crate(f: Factory): Inventory {
+  const m = effects(f).crateMultiplier;
+  return { spark: SET_BONUS.spark * m, coil: SET_BONUS.coil * m, core: SET_BONUS.core * m };
+}
+
 export interface WorldResult {
   world: World;
   events: TimerEvent[];
@@ -106,7 +112,8 @@ function runFactory(w: World, until: number, drillsActive: boolean): World {
   const seconds = Math.floor((until - w.simulatedUntil) / TICK_MS);
   if (seconds <= 0) return w;
   // Streak boost and daily cap for drills, as of the start of this stretch.
-  const rate = drillsActive ? drillRate(w.stats, dayKey(w.simulatedUntil)) : 0;
+  const bonus = 1 + effects(w.factory).drillBonus;
+  const rate = drillsActive ? drillRate(w.stats, dayKey(w.simulatedUntil)) * bonus : 0;
   const r = simulate(w.factory, seconds, { drillsActive, drillRate: rate });
   return {
     ...w,
@@ -122,7 +129,8 @@ function rewardFocus(w: World, at: number, durationMs: number): World {
   const before = w.stats.days[key]?.focusMinutes ?? 0;
   const streak = streakFor(w.stats, key);
   const { stats, rewardMinutes } = recordSession(w.stats, key, minutes);
-  const sparks = Math.floor(rewardMinutes * SPARKS_PER_FOCUS_MINUTE);
+  const lens = 1 + effects(w.factory).rewardBonus;
+  const sparks = Math.floor(rewardMinutes * SPARKS_PER_FOCUS_MINUTE * lens);
   return {
     ...w,
     completedFocusSessions: w.completedFocusSessions + 1,
@@ -146,7 +154,7 @@ function applyEvent(w: World, e: TimerEvent): World {
       if (e.completesSet) {
         next = {
           ...next,
-          factory: addResources(next.factory, SET_BONUS),
+          factory: addResources(next.factory, crate(next.factory)),
           stats: { ...next.stats, setsCompleted: next.stats.setsCompleted + 1 },
           lastReward: next.lastReward && { ...next.lastReward, setBonus: true },
         };

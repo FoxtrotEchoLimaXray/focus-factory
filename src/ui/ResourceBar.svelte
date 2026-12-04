@@ -3,7 +3,11 @@
   import { RESOURCES, RESOURCE_NAMES } from '../sim/resources';
   import { movable } from './movable';
 
-  let { inventory, onstats }: { inventory: Inventory; onstats: () => void } = $props();
+  let {
+    inventory,
+    onstats,
+    onresearch,
+  }: { inventory: Inventory; onstats: () => void; onresearch: () => void } = $props();
 </script>
 
 <div class="bar" use:movable={'resources'}>
@@ -12,6 +16,7 @@
       <i class="icon {r}"></i>{inventory[r]}
     </span>
   {/each}
+  <button class="stats" onclick={onresearch}>Research</button>
   <button class="stats" onclick={onstats}>Stats</button>
 </div>
 

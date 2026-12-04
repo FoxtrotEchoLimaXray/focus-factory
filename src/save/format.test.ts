@@ -130,7 +130,8 @@ describe('loading an older save (v2, milestone 5)', () => {
     if (r.status !== 'ok') throw new Error(r.status);
     expect(r.migratedFrom).toBe(2);
     expect(r.world.completedFocusSessions).toBe(3);
-    expect(r.world.factory).toEqual(sampleWorld().factory);
+    const { machines, inventory, hubOutputs } = sampleWorld().factory;
+    expect(r.world.factory).toMatchObject({ machines, inventory, hubOutputs });
     expect(r.world.stats).toEqual(emptyStats());
     expect(r.world.prefs).toEqual(DEFAULT_PREFS);
     expect(r.world.lastReward).toBeNull();
@@ -156,7 +157,8 @@ describe('loading an older save (v3, before Pomodoro sets)', () => {
     expect(r.world.settings).toEqual(DEFAULT_TIMER_SETTINGS);
     expect(r.world.timer).toEqual(sampleWorld().timer);
     expect(r.world.stats.setsCompleted).toBe(0);
-    expect(r.world.factory).toEqual(sampleWorld().factory);
+    const { machines, inventory, hubOutputs } = sampleWorld().factory;
+    expect(r.world.factory).toMatchObject({ machines, inventory, hubOutputs });
   });
 });
 
@@ -170,6 +172,17 @@ describe('loading an older save (v4, before land expansion)', () => {
     expect(r.migratedFrom).toBe(4);
     expect(r.world.factory.land).toEqual({ col: 0, row: 0, cols: 20, rows: 14 });
     expect(r.world.factory.landLevel).toBe(0);
+  });
+});
+
+describe('loading an older save (v5, before research)', () => {
+  it('keeps every machine buildable', () => {
+    const w = structuredClone(sampleWorld()) as unknown as Record<string, Record<string, unknown>>;
+    delete w.factory.research;
+    const r = deserialize(JSON.stringify({ version: 5, savedAt: T0, world: w }));
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.migratedFrom).toBe(5);
+    expect(r.world.factory.research).toEqual(['twisting', 'smelting', 'kilns']);
   });
 });
 
@@ -213,6 +226,7 @@ describe('bad saves', () => {
     expect(damage((s) => (s.world.simulatedUntil = 'yesterday'))).toBe('error');
     expect(damage((s) => delete s.world.stats)).toBe('error');
     expect(damage((s) => (s.world.prefs.sound = 'loud'))).toBe('error');
+    expect(damage((s) => (s.world.factory.research = ['teleportation']))).toBe('error');
   });
 
   it('reports a v1 save that cannot be upgraded', () => {

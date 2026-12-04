@@ -19,8 +19,13 @@ export function withDeposit(f: Factory, resource: Resource, cell: Cell): Factory
   return { ...f, deposits: [...others, { cell, resource }] };
 }
 
+/**
+ * Plenty of resources, the whole map, and every machine unlocked (plus
+ * Surveying) but no upgrades, so ranges and craft times stay at base values.
+ */
 export function richFactory(): Factory {
-  return unlockAll(addResources(createFactory(), { spark: 1000, coil: 1000, core: 1000 }));
+  const f = unlockAll(addResources(createFactory(), { spark: 1000, coil: 1000, core: 1000 }));
+  return { ...f, research: ['twisting', 'smelting', 'kilns', 'surveying'] };
 }
 
 /** The hub of a default new factory; tests place machines relative to it. */

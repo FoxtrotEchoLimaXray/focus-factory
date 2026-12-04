@@ -2,6 +2,7 @@ import { Application, Container, Graphics, Rectangle, type FederatedPointerEvent
 import type { Mode, UiState } from '../app/interaction';
 import {
   HUB,
+  craftSeconds,
   getMachine,
   inLinkRange,
   isCellFree,
@@ -13,7 +14,7 @@ import {
 import { depositAt } from '../sim/deposits';
 import { fitTileSize, growRect, inRect, isInside, type Cell } from '../sim/grid';
 import { canAfford } from '../sim/factory';
-import { isDrill, MACHINES, type MachineKind } from '../sim/machines';
+import { isDrill, type MachineKind } from '../sim/machines';
 import { machineStatus } from '../sim/production';
 import { COLORS, RESOURCE_COLORS, STATUS_COLORS } from './palette';
 import { drawDeposit, drawHub, drawMachine } from './shapes';
@@ -206,7 +207,7 @@ export class FactoryView {
 
       // Craft progress (bottom edge)
       if (m.progress !== null) {
-        const frac = m.progress / MACHINES[m.kind].recipe.seconds;
+        const frac = Math.min(1, m.progress / craftSeconds(f, m.kind));
         const w = t * 0.76;
         g.rect(x + t * 0.12, y + t * 0.8, w, Math.max(2, t * 0.06)).fill(0x14161c);
         g.rect(x + t * 0.12, y + t * 0.8, w * frac, Math.max(2, t * 0.06)).fill(COLORS.valid);

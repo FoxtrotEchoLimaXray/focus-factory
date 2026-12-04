@@ -4,6 +4,7 @@ import {
   disconnect,
   build,
   expandLand,
+  research,
   moveMachine,
   removeMachine,
   type Factory,
@@ -13,6 +14,7 @@ import {
 import type { Cell } from '../sim/grid';
 import type { SfxName } from '../audio/synth';
 import type { MachineKind } from '../sim/machines';
+import type { ResearchId } from '../sim/research';
 import type { TimerCommand, TimerSettings } from '../sim/timer';
 import {
   buildWindowRemainingMs,
@@ -170,6 +172,10 @@ export class Game {
 
   expandLand(): Result<World> {
     return this.changeFactory(expandLand);
+  }
+
+  research(id: ResearchId): Result<World> {
+    return this.changeFactory((f) => research(f, id));
   }
 
   private changeFactory(action: (f: Factory) => Result<Factory>): Result<World> {

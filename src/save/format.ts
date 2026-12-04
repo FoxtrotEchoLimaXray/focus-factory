@@ -7,17 +7,19 @@
  *   v4  Pomodoro sets: settings.longBreakMinutes/sessionsPerSet,
  *       timer.longBreak/setProgress, stats.setsCompleted, lastReward.setBonus
  *   v5  land: factory.land and factory.landLevel (older maps are fully owned)
+ *   v6  research: factory.research (older saves get the machine unlocks)
  *
  * To change the format: bump SAVE_VERSION, add a migration from the previous
  * version, and add a test that loads a save of the previous version.
  */
 import { generateDeposits, DEFAULT_SEED } from '../sim/deposits';
 import { MACHINE_KINDS } from '../sim/machines';
+import { RESEARCH_IDS } from '../sim/research';
 import { RESOURCES } from '../sim/resources';
 import { emptyStats } from '../sim/daily';
 import { DEFAULT_PREFS, type World } from '../sim/world';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export interface SaveFile {
   version: number;
@@ -98,6 +100,18 @@ const migrations: Record<number, (save: Json) => Json> = {
           land: { col: 0, row: 0, cols: grid.cols, rows: grid.rows },
           landLevel: 0,
         },
+      },
+    };
+  },
+  5: (save) => {
+    const world = save.world as Json;
+    return {
+      ...save,
+      version: 6,
+      world: {
+        ...world,
+        // Every machine was buildable before research existed: keep it that way.
+        factory: { ...(world.factory as Json), research: ['twisting', 'smelting', 'kilns'] },
       },
     };
   },
@@ -217,6 +231,8 @@ function isWorld(x: unknown): x is World {
     isObj(factory.land) &&
     [factory.land.col, factory.land.row, factory.land.cols, factory.land.rows].every(isInt) &&
     isInt(factory.landLevel) &&
+    Array.isArray(factory.research) &&
+    factory.research.every((r) => RESEARCH_IDS.includes(r as never)) &&
     Array.isArray(factory.deposits) &&
     factory.deposits.every(
       (d) => isObj(d) && isCell(d.cell) && RESOURCES.includes(d.resource as never),
