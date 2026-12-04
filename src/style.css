@@ -4,11 +4,38 @@ body {
   height: 100%;
   background: #1b1d23;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
+/*
+ * The factory canvas fills the space the panels leave free, so the grid is
+ * never hidden behind them. Three layouts:
+ *   wide (>= 900px)          panels in side columns
+ *   narrow portrait (phones) panels stacked above/below the grid
+ *   narrow landscape         slim side columns
+ */
 #factory {
   position: fixed;
-  inset: 0;
+  inset: 48px 294px 0 264px;
+}
+
+#factory canvas {
+  touch-action: none; /* no pinch/double-tap zoom on the grid */
+}
+
+@media (max-width: 899px) and (orientation: portrait) {
+  #factory {
+    inset: calc(196px + env(safe-area-inset-top)) 0 calc(52px + env(safe-area-inset-bottom)) 0;
+  }
+}
+
+@media (max-width: 899px) and (orientation: landscape) {
+  #factory {
+    inset: 40px calc(240px + env(safe-area-inset-right)) 0 calc(214px + env(safe-area-inset-left));
+  }
 }
 
 #ui {

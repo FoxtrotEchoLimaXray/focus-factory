@@ -218,4 +218,37 @@
     color: #9aa3b5;
     font-size: 11px;
   }
+  @media (max-width: 899px) and (orientation: portrait) {
+    .panel {
+      top: calc(50px + env(safe-area-inset-top));
+      left: 8px;
+      right: 8px;
+      width: auto;
+      padding: 8px 12px;
+    }
+    .clock {
+      font-size: 34px;
+      margin: 0 0 4px;
+    }
+  }
+  @media (max-width: 899px) and (orientation: landscape) {
+    .panel {
+      top: 8px;
+      left: calc(8px + env(safe-area-inset-left));
+      width: 198px;
+      padding: 8px 10px;
+    }
+    .clock {
+      font-size: 30px;
+      margin: 0 0 4px;
+    }
+  }
+  @media (pointer: coarse) {
+    button {
+      min-height: 40px;
+    }
+    input {
+      font-size: 16px;
+    }
+  }
 </style>

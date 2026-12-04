@@ -3,6 +3,7 @@ import { derived, get } from 'svelte/store';
 import { startAutosave } from './app/autosave';
 import { SoundPlayer } from './audio/sounds';
 import { Game } from './app/game';
+import { registerServiceWorker } from './app/registerSw';
 import { FactoryView, type ViewState } from './render/FactoryView';
 import { loadWorld } from './save/load';
 import { localSaveStorage } from './save/storage';
@@ -29,6 +30,9 @@ game.onSfx = (name) => sounds.play(name, game.world.prefs);
 game.startLoop(); // the first tick catches up on offline progress (capped)
 startAutosave(game, storage);
 if (loaded.message) game.showToast(loaded.message);
+registerServiceWorker(() =>
+  game.showToast('Update downloaded. It applies next time you open Focus Factory.'),
+);
 
 if (import.meta.env.DEV) {
   const dev = {

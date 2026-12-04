@@ -14,7 +14,8 @@
   // svelte-ignore state_referenced_locally
   const now = game.now;
 
-  let open = $state(true);
+  // Start collapsed on small screens, where the list would cover the grid.
+  let open = $state(!matchMedia('(max-width: 899px)').matches);
   const remaining = $derived(buildWindowRemainingMs($world, $now));
   const canBuild = $derived(remaining > 0);
   const placing = $derived($ui.mode.type === 'place' ? $ui.mode.kind : null);
@@ -140,5 +141,24 @@
   }
   .cost {
     color: #f2c94c;
+  }
+  @media (max-width: 899px) and (orientation: portrait) {
+    /* bottom sheet: header always visible, list slides up */
+    .build {
+      top: auto;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      left: 8px;
+      right: 8px;
+      width: auto;
+      max-height: 55vh;
+    }
+  }
+  @media (max-width: 899px) and (orientation: landscape) {
+    .build {
+      top: 8px;
+      right: calc(8px + env(safe-area-inset-right));
+      width: 224px;
+      max-height: calc(100% - 16px);
+    }
   }
 </style>

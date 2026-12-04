@@ -32,4 +32,12 @@
     font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
     font-size: 13px;
   }
+  @media (max-width: 899px) and (orientation: portrait) {
+    .toast {
+      bottom: calc(120px + env(safe-area-inset-bottom));
+      max-width: calc(100% - 32px);
+      white-space: normal;
+      text-align: center;
+    }
+  }
 </style>

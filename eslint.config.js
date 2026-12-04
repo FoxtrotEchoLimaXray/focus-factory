@@ -11,6 +11,11 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    // Build-time code runs in Node, not the browser.
+    files: ['scripts/**', 'build/**', 'vite.config.ts'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
     // Architecture rule 1: the simulation must never import the renderer.
     files: ['src/sim/**/*.ts'],
     rules: {

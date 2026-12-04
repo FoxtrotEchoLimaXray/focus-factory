@@ -1,10 +1,13 @@
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { serviceWorkerPlugin } from './build/pwa';
 
 export default defineConfig({
-  plugins: [svelte()],
+  // Relative paths so the build works from any sub-folder (e.g. GitHub Pages).
+  base: './',
+  plugins: [svelte(), serviceWorkerPlugin()],
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'build/**/*.test.ts'],
     environment: 'node',
   },
 });

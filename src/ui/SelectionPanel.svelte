@@ -162,4 +162,19 @@
   .danger:not(:disabled) {
     border-color: #e05555;
   }
+  @media (max-width: 899px) and (orientation: portrait) {
+    .sel {
+      left: 8px;
+      right: 8px;
+      width: auto;
+      bottom: calc(60px + env(safe-area-inset-bottom));
+    }
+  }
+  @media (max-width: 899px) and (orientation: landscape) {
+    .sel {
+      left: calc(8px + env(safe-area-inset-left));
+      bottom: 8px;
+      width: 198px;
+    }
+  }
 </style>

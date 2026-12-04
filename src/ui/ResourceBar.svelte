@@ -66,4 +66,27 @@
     background: #bb6bd9;
     border-radius: 2px;
   }
+  @media (max-width: 899px) and (orientation: portrait) {
+    .bar {
+      top: calc(8px + env(safe-area-inset-top));
+      left: 8px;
+      right: 8px;
+      transform: none;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  }
+  @media (max-width: 899px) and (orientation: landscape) {
+    .bar {
+      top: 6px;
+      padding: 4px 10px;
+      gap: 10px;
+      font-size: 13px;
+    }
+  }
+  @media (pointer: coarse) {
+    .stats {
+      min-height: 32px;
+    }
+  }
 </style>
