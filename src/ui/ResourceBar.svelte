@@ -2,7 +2,7 @@
   import type { Inventory } from '../sim/resources';
   import { RESOURCES, RESOURCE_NAMES } from '../sim/resources';
 
-  let { inventory }: { inventory: Inventory } = $props();
+  let { inventory, onstats }: { inventory: Inventory; onstats: () => void } = $props();
 </script>
 
 <div class="bar">
@@ -11,6 +11,7 @@
       <i class="icon {r}"></i>{inventory[r]}
     </span>
   {/each}
+  <button class="stats" onclick={onstats}>Stats</button>
 </div>
 
 <style>
@@ -29,6 +30,16 @@
     font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
     font-size: 15px;
     font-variant-numeric: tabular-nums;
+  }
+  .stats {
+    font: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: #2b303a;
+    border: 1px solid #3a4050;
+    border-radius: 4px;
+    padding: 2px 8px;
+    cursor: pointer;
   }
   .res {
     display: flex;

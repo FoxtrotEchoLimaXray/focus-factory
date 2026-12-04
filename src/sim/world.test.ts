@@ -184,3 +184,44 @@ describe('catchUp (offline progress)', () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });
+
+describe('daily rules in the world', () => {
+  const day = (d: number, h = 9) => new Date(2026, 11, d, h).getTime();
+
+  function sessionAt(w: World, start: number): World {
+    const started = commandWorld(w, 'start', start).world;
+    return advanceWorld(started, start + 30 * MIN).world; // focus + break done
+  }
+
+  it('a streak boosts the focus reward and is announced', () => {
+    let w = createWorld(day(1));
+    w = sessionAt(w, day(1));
+    expect(w.lastReward).toMatchObject({ sparks: 100, streak: 1, bonus: 0 });
+    w = sessionAt(w, day(2));
+    expect(w.lastReward).toMatchObject({ sparks: 110, streak: 2 });
+    w = sessionAt(w, day(4)); // missed day 3
+    expect(w.lastReward).toMatchObject({ sparks: 100, streak: 1 });
+    expect(w.stats.bestStreak).toBe(2);
+    expect(w.stats.rewardSparks).toBe(310);
+  });
+
+  it('the soft cap reduces rewards past 4 hours in a day', () => {
+    let w = createWorld(day(1, 6));
+    for (let i = 0; i < 9; i++) w = sessionAt(w, day(1, 6) + i * 30 * MIN); // 225 min
+    w = sessionAt(w, day(1, 6) + 9 * 30 * MIN);
+    // 15 full minutes + 10 at 25% = 17.5 min -> 70 sparks
+    expect(w.lastReward).toMatchObject({ sparks: 70, softCapped: true });
+    w = sessionAt(w, day(1, 6) + 10 * 30 * MIN);
+    expect(w.lastReward?.sparks).toBe(25);
+  });
+
+  it('drills mine faster with a streak, and production is counted in stats', () => {
+    let w = sessionAt(withDrill(), T0); // day 1 of a streak, drill mines 150
+    expect(w.stats.produced.spark).toBe(150);
+    const nextDay = T0 + 24 * 60 * MIN;
+    w = commandWorld(w, 'start', nextDay).world;
+    w = advanceWorld(w, nextDay + 10 * MIN).world;
+    // +10% speed: 600 s * 1.1 / 10 s = 66 items
+    expect(w.stats.produced.spark).toBe(150 + 66);
+  });
+});

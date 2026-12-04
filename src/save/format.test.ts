@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEED, generateDeposits } from '../sim/deposits';
 import { connect, HUB } from '../sim/factory';
 import { buildAt, must, richFactory } from '../sim/testing';
-import { commandWorld, createWorld, type World } from '../sim/world';
+import { emptyStats } from '../sim/daily';
+import { commandWorld, createWorld, DEFAULT_PREFS, type World } from '../sim/world';
 import { deserialize, SAVE_VERSION, serialize } from './format';
 
 const T0 = 1_700_000_000_000;
@@ -85,18 +86,41 @@ describe('loading an older save (v1, milestone 3)', () => {
     expect(w.completedFocusSessions).toBe(2);
   });
 
-  it('adds the fields introduced in v2', () => {
+  it('adds the fields introduced in v2 and v3', () => {
     if (r.status !== 'ok') throw new Error(r.status);
     expect(r.world.buildWindowEnd).toBeNull();
     expect(r.world.factory.deposits).toEqual(
       generateDeposits({ cols: 16, rows: 12 }, { col: 7, row: 5 }, DEFAULT_SEED),
     );
+    expect(r.world.stats).toEqual(emptyStats());
   });
 
   it('round-trips after upgrading', () => {
     if (r.status !== 'ok') throw new Error(r.status);
     const again = deserialize(serialize(r.world, T0));
     expect(again.status === 'ok' && again.world).toEqual(r.world);
+  });
+});
+
+/** A save as milestone 5 wrote it (format v2): no stats, prefs or lastReward. */
+function v2Save(): string {
+  const w = sampleWorld() as Partial<World>;
+  delete w.stats;
+  delete w.prefs;
+  delete w.lastReward;
+  return JSON.stringify({ version: 2, savedAt: T0, world: w });
+}
+
+describe('loading an older save (v2, milestone 5)', () => {
+  it('upgrades to the current version, keeping progress and adding stats and prefs', () => {
+    const r = deserialize(v2Save());
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.migratedFrom).toBe(2);
+    expect(r.world.completedFocusSessions).toBe(3);
+    expect(r.world.factory).toEqual(sampleWorld().factory);
+    expect(r.world.stats).toEqual(emptyStats());
+    expect(r.world.prefs).toEqual(DEFAULT_PREFS);
+    expect(r.world.lastReward).toBeNull();
   });
 });
 
@@ -138,6 +162,8 @@ describe('bad saves', () => {
     expect(damage((s) => (s.world.timer.phase = 'nap'))).toBe('error');
     expect(damage((s) => delete s.world.factory.deposits)).toBe('error');
     expect(damage((s) => (s.world.simulatedUntil = 'yesterday'))).toBe('error');
+    expect(damage((s) => delete s.world.stats)).toBe('error');
+    expect(damage((s) => (s.world.prefs.sound = 'loud'))).toBe('error');
   });
 
   it('reports a v1 save that cannot be upgraded', () => {

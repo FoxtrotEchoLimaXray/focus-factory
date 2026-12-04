@@ -80,6 +80,27 @@
         />
       </label>
       <p class="hint">Changes apply from the next phase if one is running.</p>
+      <label>
+        Sound
+        <input
+          type="checkbox"
+          checked={$gameState.prefs.sound}
+          onchange={(e) => game.setPrefs({ ...$gameState.prefs, sound: e.currentTarget.checked })}
+        />
+      </label>
+      <label>
+        Volume
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.1"
+          disabled={!$gameState.prefs.sound}
+          value={$gameState.prefs.volume}
+          onchange={(e) =>
+            game.setPrefs({ ...$gameState.prefs, volume: Number(e.currentTarget.value) })}
+        />
+      </label>
       <button
         class="reset"
         onclick={() => {

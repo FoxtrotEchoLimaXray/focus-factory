@@ -4,6 +4,7 @@
   import BuildPanel from './BuildPanel.svelte';
   import ResourceBar from './ResourceBar.svelte';
   import SelectionPanel from './SelectionPanel.svelte';
+  import StatsPanel from './StatsPanel.svelte';
   import TimerPanel from './TimerPanel.svelte';
   import Toast from './Toast.svelte';
   import './panel.css';
@@ -13,16 +14,21 @@
   // svelte-ignore state_referenced_locally
   const gameState = game.state;
 
+  let showStats = $state(false);
+
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') game.select(null);
+    if (e.key !== 'Escape') return;
+    if (showStats) showStats = false;
+    else game.select(null);
   }
 </script>
 
 <svelte:window onkeydown={onKey} />
 
 <TimerPanel {game} />
-<ResourceBar inventory={$gameState.factory.inventory} />
+<ResourceBar inventory={$gameState.factory.inventory} onstats={() => (showStats = true)} />
 <BuildPanel {game} />
 <SelectionPanel {game} />
 <Toast {game} />
 <AwayReport {game} />
+{#if showStats}<StatsPanel {game} onclose={() => (showStats = false)} />{/if}

@@ -15,11 +15,13 @@
   },
   "type": "module",
   "dependencies": {
+    "howler": "^2.2.4",
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/howler": "^2.2.13",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "globals": "^17.15.0",

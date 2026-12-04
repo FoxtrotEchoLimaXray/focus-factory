@@ -10,6 +10,7 @@ import {
   type Result,
 } from '../sim/factory';
 import type { Cell } from '../sim/grid';
+import type { SfxName } from '../audio/synth';
 import type { MachineKind } from '../sim/machines';
 import type { TimerCommand, TimerSettings } from '../sim/timer';
 import {
@@ -18,7 +19,10 @@ import {
   commandWorld,
   createWorld,
   factoryAction,
+  setPrefs,
   setWorldSettings,
+  type Prefs,
+  type RewardInfo,
   TICK_MS,
   type CatchUpReport,
   type World,
@@ -27,6 +31,16 @@ import { INITIAL_UI, reconcile, tap, type Action, type Mode, type UiState } from
 
 /** Gaps at least this long show a "while you were away" summary. */
 export const AWAY_REPORT_MS = 5 * 60_000;
+
+/** Timer events older than this (caught up after a gap) play no sound. */
+const FRESH_EVENT_MS = 10_000;
+
+export function rewardText(r: RewardInfo): string {
+  let text = `+${r.sparks} Sparks`;
+  if (r.bonus > 0) text += ` · ${r.streak}-day streak +${Math.round(r.bonus * 100)}%`;
+  if (r.softCapped) text += ' · daily full-reward time used up';
+  return text;
+}
 
 export interface Toast {
   text: string;
@@ -87,10 +101,24 @@ export class Game {
     if (document.visibilityState === 'visible') this.tick();
   };
 
+  /** Set by main.ts to play sound effects; a no-op in tests. */
+  onSfx: (name: SfxName) => void = () => {};
+
   tick(): void {
-    const r = catchUp(this.world, this.clock());
+    const now = this.clock();
+    const r = catchUp(this.world, now);
     this.store.set(r.world);
     if (r.report.awayMs >= AWAY_REPORT_MS) this.awayStore.set(r.report);
+    // Announce only what just happened, not events from hours of catch-up.
+    for (const e of r.events) {
+      if (now - e.at > FRESH_EVENT_MS) continue;
+      if (e.type === 'focusCompleted') {
+        this.onSfx('focusDone');
+        if (r.world.lastReward) this.showToast(rewardText(r.world.lastReward));
+      } else if (e.type === 'breakCompleted') {
+        this.onSfx('breakDone');
+      }
+    }
     // Leaving the build window drops any half-finished build tool.
     if (!this.canBuild() && get(this.uiStore).mode.type !== 'select') {
       this.uiStore.update((ui) => ({ ...ui, mode: { type: 'select' } }));
@@ -101,6 +129,11 @@ export class Game {
     this.tick(); // capped catch-up first
     this.store.update((w) => commandWorld(w, cmd, this.clock()).world);
     this.tick();
+    if (cmd === 'start') this.onSfx('start');
+  }
+
+  setPrefs(prefs: Prefs): void {
+    this.store.update((w) => setPrefs(w, prefs));
   }
 
   setSettings(settings: TimerSettings): void {
@@ -139,8 +172,10 @@ export class Game {
     if (r.ok) {
       this.store.set(r.value);
       this.uiStore.update((ui) => reconcile(ui, r.value.factory));
+      this.onSfx('build');
     } else {
       this.showToast(r.reason);
+      this.onSfx('error');
     }
     return r;
   }

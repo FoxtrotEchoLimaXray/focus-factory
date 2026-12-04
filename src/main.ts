@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import { derived, get } from 'svelte/store';
 import { startAutosave } from './app/autosave';
+import { SoundPlayer } from './audio/sounds';
 import { Game } from './app/game';
 import { FactoryView, type ViewState } from './render/FactoryView';
 import { loadWorld } from './save/load';
@@ -23,6 +24,8 @@ const clock = () => Date.now() + devOffsetMs;
 const storage = localSaveStorage();
 const loaded = loadWorld(storage, clock());
 const game = new Game(clock, loaded.world);
+const sounds = new SoundPlayer();
+game.onSfx = (name) => sounds.play(name, game.world.prefs);
 game.startLoop(); // the first tick catches up on offline progress (capped)
 startAutosave(game, storage);
 if (loaded.message) game.showToast(loaded.message);

@@ -7,7 +7,18 @@
  * later. Live play and offline catch-up both go through advanceWorld().
  */
 import { addResources, createFactory, type Factory, type Result } from './factory';
-import { sparksForFocus } from './machines';
+import {
+  addProduced,
+  DAILY_FULL_MINUTES,
+  dayKey,
+  drillRate,
+  emptyStats,
+  recordSession,
+  streakBonus,
+  streakFor,
+  type Stats,
+} from './daily';
+import { SPARKS_PER_FOCUS_MINUTE } from './machines';
 import type { Inventory } from './resources';
 import { simulate } from './production';
 import {
@@ -36,6 +47,28 @@ export interface World {
    * completes and lasts the break's length; pausing the break does not extend it.
    */
   buildWindowEnd: number | null;
+  stats: Stats;
+  prefs: Prefs;
+  /** The most recent focus reward, for the UI to announce. */
+  lastReward: RewardInfo | null;
+}
+
+export interface Prefs {
+  sound: boolean;
+  /** 0..1 */
+  volume: number;
+}
+
+export const DEFAULT_PREFS: Prefs = { sound: true, volume: 0.6 };
+
+export interface RewardInfo {
+  at: number;
+  sparks: number;
+  streak: number;
+  /** Streak bonus applied, e.g. 0.2 for +20%. */
+  bonus: number;
+  /** True if part of the session was past the daily full-reward amount. */
+  softCapped: boolean;
 }
 
 export interface WorldResult {
@@ -53,6 +86,9 @@ export function createWorld(now: number, settings = DEFAULT_TIMER_SETTINGS): Wor
     completedFocusSessions: 0,
     simulatedUntil: now,
     buildWindowEnd: null,
+    stats: emptyStats(),
+    prefs: DEFAULT_PREFS,
+    lastReward: null,
   };
 }
 
@@ -64,10 +100,36 @@ export function isFocusRunning(t: TimerState): boolean {
 function runFactory(w: World, until: number, drillsActive: boolean): World {
   const seconds = Math.floor((until - w.simulatedUntil) / TICK_MS);
   if (seconds <= 0) return w;
+  // Streak boost and daily cap for drills, as of the start of this stretch.
+  const rate = drillsActive ? drillRate(w.stats, dayKey(w.simulatedUntil)) : 0;
+  const r = simulate(w.factory, seconds, { drillsActive, drillRate: rate });
   return {
     ...w,
-    factory: simulate(w.factory, seconds, { drillsActive }).factory,
+    factory: r.factory,
+    stats: addProduced(w.stats, r.produced),
     simulatedUntil: w.simulatedUntil + seconds * TICK_MS,
+  };
+}
+
+function rewardFocus(w: World, at: number, durationMs: number): World {
+  const key = dayKey(at);
+  const minutes = durationMs / 60_000;
+  const before = w.stats.days[key]?.focusMinutes ?? 0;
+  const streak = streakFor(w.stats, key);
+  const { stats, rewardMinutes } = recordSession(w.stats, key, minutes);
+  const sparks = Math.floor(rewardMinutes * SPARKS_PER_FOCUS_MINUTE);
+  return {
+    ...w,
+    completedFocusSessions: w.completedFocusSessions + 1,
+    factory: addResources(w.factory, { spark: sparks }),
+    stats: { ...stats, rewardSparks: stats.rewardSparks + sparks },
+    lastReward: {
+      at,
+      sparks,
+      streak,
+      bonus: streakBonus(streak),
+      softCapped: before + minutes > DAILY_FULL_MINUTES,
+    },
   };
 }
 
@@ -75,9 +137,7 @@ function applyEvent(w: World, e: TimerEvent): World {
   switch (e.type) {
     case 'focusCompleted':
       return {
-        ...w,
-        completedFocusSessions: w.completedFocusSessions + 1,
-        factory: addResources(w.factory, { spark: sparksForFocus(e.durationMs) }),
+        ...rewardFocus(w, e.at, e.durationMs),
         buildWindowEnd: e.at + phaseDurationMs(w.settings, 'break'),
       };
     case 'skipped':
@@ -118,6 +178,10 @@ export function commandWorld(w: World, cmd: TimerCommand, now: number): WorldRes
 export function setWorldSettings(w: World, settings: TimerSettings): World {
   const s = sanitizeSettings(settings);
   return { ...w, settings: s, timer: applySettings(w.timer, s) };
+}
+
+export function setPrefs(w: World, prefs: Prefs): World {
+  return { ...w, prefs: { sound: prefs.sound, volume: Math.min(1, Math.max(0, prefs.volume)) } };
 }
 
 export const BUILD_LOCKED = 'Building opens during the break after a completed focus session.';

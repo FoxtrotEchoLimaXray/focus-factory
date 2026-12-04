@@ -2,7 +2,7 @@ import { get } from 'svelte/store';
 import { describe, expect, it } from 'vitest';
 import { HUB } from '../sim/factory';
 import { BUILD_LOCKED, commandWorld, createWorld } from '../sim/world';
-import { Game } from './game';
+import { Game, rewardText } from './game';
 
 const MIN = 60_000;
 
@@ -100,5 +100,35 @@ describe('Game with a loaded world', () => {
     const { game, advanceBy } = setup();
     advanceBy(60_000);
     expect(get(game.away)).toBeNull();
+  });
+});
+
+describe('Game feedback', () => {
+  it('plays sounds for fresh events and actions, and announces rewards', () => {
+    const { game, advanceBy } = setup();
+    const played: string[] = [];
+    game.onSfx = (n) => played.push(n);
+    game.command('start');
+    advanceBy(25 * MIN);
+    expect(get(game.toast)?.text).toBe('+100 Sparks');
+    game.build('coiler', { col: 0, row: 0 });
+    game.build('coiler', { col: 0, row: 0 }); // occupied
+    advanceBy(5 * MIN);
+    expect(played).toEqual(['start', 'focusDone', 'build', 'error', 'breakDone']);
+  });
+
+  it('stays quiet about events caught up after a long gap', () => {
+    const { game, advanceBy } = setup();
+    const played: string[] = [];
+    game.command('start');
+    game.onSfx = (n) => played.push(n);
+    advanceBy(3 * 60 * MIN);
+    expect(played).toEqual([]);
+  });
+
+  it('describes boosted and capped rewards', () => {
+    expect(rewardText({ at: 0, sparks: 120, streak: 3, bonus: 0.2, softCapped: true })).toBe(
+      '+120 Sparks · 3-day streak +20% · daily full-reward time used up',
+    );
   });
 });

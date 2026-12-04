@@ -3,6 +3,7 @@
  *
  *   v1  milestone 3 shape: no map deposits, no build window
  *   v2  adds factory.deposits and world.buildWindowEnd
+ *   v3  adds world.stats, world.prefs and world.lastReward
  *
  * To change the format: bump SAVE_VERSION, add a migration from the previous
  * version, and add a test that loads a save of the previous version.
@@ -10,9 +11,10 @@
 import { generateDeposits, DEFAULT_SEED } from '../sim/deposits';
 import { MACHINE_KINDS } from '../sim/machines';
 import { RESOURCES } from '../sim/resources';
-import type { World } from '../sim/world';
+import { emptyStats } from '../sim/daily';
+import { DEFAULT_PREFS, type World } from '../sim/world';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface SaveFile {
   version: number;
@@ -46,6 +48,20 @@ const migrations: Record<number, (save: Json) => Json> = {
         ...world,
         buildWindowEnd: null,
         factory: { ...factory, deposits: generateDeposits(grid, hubCell, DEFAULT_SEED) },
+      },
+    };
+  },
+  2: (save) => {
+    const world = save.world as Json;
+    return {
+      ...save,
+      version: 3,
+      world: {
+        ...world,
+        // Earlier sessions weren't dated, so daily history starts empty.
+        stats: emptyStats(),
+        prefs: DEFAULT_PREFS,
+        lastReward: null,
       },
     };
   },
@@ -122,10 +138,27 @@ function isMachine(x: unknown): boolean {
   );
 }
 
+function isStats(x: unknown): boolean {
+  return (
+    isObj(x) &&
+    isObj(x.days) &&
+    Object.values(x.days).every((d) => isObj(d) && isNum(d.focusMinutes) && isInt(d.sessions)) &&
+    isNum(x.totalFocusMinutes) &&
+    isInt(x.bestStreak) &&
+    isNum(x.rewardSparks) &&
+    isInventory(x.produced)
+  );
+}
+
 function isWorld(x: unknown): x is World {
   if (!isObj(x)) return false;
-  const { settings, timer, factory } = x;
+  const { settings, timer, factory, prefs, lastReward } = x;
   return (
+    isStats(x.stats) &&
+    isObj(prefs) &&
+    typeof prefs.sound === 'boolean' &&
+    isNum(prefs.volume) &&
+    (lastReward === null || (isObj(lastReward) && isNum(lastReward.sparks))) &&
     isObj(settings) &&
     isNum(settings.focusMinutes) &&
     isNum(settings.breakMinutes) &&

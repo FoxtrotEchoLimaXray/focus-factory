@@ -64,8 +64,10 @@ function stepMachine(
   const { recipe } = MACHINES[m.kind];
 
   deliver(f, m, produced);
-  // Drills only work during a running focus session; they keep their progress.
-  if (isDrill(m.kind) && !opts.drillsActive) return;
+  if (isDrill(m.kind)) {
+    stepDrill(f, m, opts, produced);
+    return;
+  }
 
   if (fedByHub) {
     for (const [r] of entries(recipe.inputs)) {
@@ -95,9 +97,28 @@ function stepMachine(
   }
 }
 
+/**
+ * Drills work only during a running focus session, at `drillRate` speed
+ * (streak boost x daily cap). Fractional progress carries over between crafts.
+ */
+function stepDrill(f: Factory, m: Machine, opts: SimOptions, produced: Inventory): void {
+  if (!opts.drillsActive || m.held > 0) return;
+  const { recipe } = MACHINES[m.kind];
+  // Rounding keeps rates like 1.1 from drifting through float error.
+  let progress = Math.round(((m.progress ?? 0) + (opts.drillRate ?? 1)) * 1e6) / 1e6;
+  while (progress >= recipe.seconds) {
+    progress -= recipe.seconds;
+    m.held += recipe.outputAmount;
+  }
+  m.progress = progress;
+  deliver(f, m, produced);
+}
+
 export interface SimOptions {
   /** True while a focus session is running. */
   drillsActive: boolean;
+  /** Drill speed multiplier (default 1). */
+  drillRate?: number;
 }
 
 export interface SimResult {
