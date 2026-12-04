@@ -1,7 +1,10 @@
 import { mount } from 'svelte';
 import { derived, get } from 'svelte/store';
+import { startAutosave } from './app/autosave';
 import { Game } from './app/game';
 import { FactoryView, type ViewState } from './render/FactoryView';
+import { loadWorld } from './save/load';
+import { localSaveStorage } from './save/storage';
 import { buildWindowRemainingMs, isFocusRunning } from './sim/world';
 import App from './ui/App.svelte';
 
@@ -10,15 +13,25 @@ const uiHost = document.getElementById('ui');
 if (!factoryHost || !uiHost) throw new Error('#factory or #ui element missing');
 
 // Dev builds get a clock that can be pushed forward from the console:
-//   dev.skip(25)  -> jump 25 minutes ahead (finishes a running focus session)
-let devOffsetMs = 0;
-const game = new Game(() => Date.now() + devOffsetMs);
-game.startLoop();
+//   dev.skip(25)   -> jump 25 minutes ahead (finishes a running focus session)
+//   dev.skip(600)  -> 10 hours: try offline progress and its 8 h cap
+// The offset is kept across reloads so saves stay consistent with the clock.
+const DEV_OFFSET_KEY = 'focus-factory:dev-offset';
+let devOffsetMs = import.meta.env.DEV ? Number(localStorage.getItem(DEV_OFFSET_KEY) ?? 0) : 0;
+const clock = () => Date.now() + devOffsetMs;
+
+const storage = localSaveStorage();
+const loaded = loadWorld(storage, clock());
+const game = new Game(clock, loaded.world);
+game.startLoop(); // the first tick catches up on offline progress (capped)
+startAutosave(game, storage);
+if (loaded.message) game.showToast(loaded.message);
 
 if (import.meta.env.DEV) {
   const dev = {
     skip(minutes: number) {
       devOffsetMs += minutes * 60_000;
+      localStorage.setItem(DEV_OFFSET_KEY, String(devOffsetMs));
       game.tick();
     },
   };

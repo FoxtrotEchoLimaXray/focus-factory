@@ -80,6 +80,14 @@
         />
       </label>
       <p class="hint">Changes apply from the next phase if one is running.</p>
+      <button
+        class="reset"
+        onclick={() => {
+          if (confirm('Erase all progress and start a new factory?')) game.resetWorld();
+        }}
+      >
+        Reset progress…
+      </button>
     </div>
   {/if}
 </section>
@@ -179,6 +187,10 @@
     border: 1px solid #3a4050;
     border-radius: 4px;
     padding: 2px 4px;
+  }
+  .reset {
+    margin-top: 4px;
+    border-color: #e05555;
   }
   .hint {
     margin: 0;

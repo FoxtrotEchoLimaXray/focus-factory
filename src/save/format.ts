@@ -1,0 +1,157 @@
+/**
+ * Versioned save format. Pure: no storage access here.
+ *
+ *   v1  milestone 3 shape: no map deposits, no build window
+ *   v2  adds factory.deposits and world.buildWindowEnd
+ *
+ * To change the format: bump SAVE_VERSION, add a migration from the previous
+ * version, and add a test that loads a save of the previous version.
+ */
+import { generateDeposits, DEFAULT_SEED } from '../sim/deposits';
+import { MACHINE_KINDS } from '../sim/machines';
+import { RESOURCES } from '../sim/resources';
+import type { World } from '../sim/world';
+
+export const SAVE_VERSION = 2;
+
+export interface SaveFile {
+  version: number;
+  savedAt: number;
+  world: World;
+}
+
+export type LoadResult =
+  | { status: 'empty' }
+  | { status: 'ok'; world: World; savedAt: number; migratedFrom: number | null }
+  | { status: 'error'; reason: string };
+
+export function serialize(world: World, now: number): string {
+  const file: SaveFile = { version: SAVE_VERSION, savedAt: now, world };
+  return JSON.stringify(file);
+}
+
+type Json = Record<string, unknown>;
+
+/** migrations[n] upgrades a version-n save object to version n+1. */
+const migrations: Record<number, (save: Json) => Json> = {
+  1: (save) => {
+    const world = save.world as Json;
+    const factory = world.factory as Json;
+    const grid = factory.grid as { cols: number; rows: number };
+    const hubCell = factory.hubCell as { col: number; row: number };
+    return {
+      ...save,
+      version: 2,
+      world: {
+        ...world,
+        buildWindowEnd: null,
+        factory: { ...factory, deposits: generateDeposits(grid, hubCell, DEFAULT_SEED) },
+      },
+    };
+  },
+};
+
+export function deserialize(raw: string | null): LoadResult {
+  if (raw === null || raw === '') return { status: 'empty' };
+
+  let save: unknown;
+  try {
+    save = JSON.parse(raw);
+  } catch {
+    return { status: 'error', reason: 'Save data is not valid JSON.' };
+  }
+  if (!isObj(save) || !isInt(save.version) || !isNum(save.savedAt)) {
+    return { status: 'error', reason: 'Save data has no version.' };
+  }
+
+  const from = save.version;
+  if (from > SAVE_VERSION) {
+    return { status: 'error', reason: `Save is from a newer version (v${from}).` };
+  }
+  if (from < 1) return { status: 'error', reason: `Unknown save version v${from}.` };
+
+  let current: Json = save;
+  try {
+    for (let v = from; v < SAVE_VERSION; v++) current = migrations[v](current);
+  } catch {
+    return { status: 'error', reason: `Could not upgrade save from v${from}.` };
+  }
+
+  if (!isWorld(current.world)) {
+    return { status: 'error', reason: 'Save data is damaged.' };
+  }
+  return {
+    status: 'ok',
+    world: current.world,
+    savedAt: save.savedAt as number,
+    migratedFrom: from === SAVE_VERSION ? null : from,
+  };
+}
+
+// ---- structural validation (hand-written, to avoid a schema dependency) ----
+
+function isObj(x: unknown): x is Json {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+function isNum(x: unknown): x is number {
+  return typeof x === 'number' && Number.isFinite(x);
+}
+function isInt(x: unknown): x is number {
+  return Number.isInteger(x);
+}
+function isCell(x: unknown): boolean {
+  return isObj(x) && isInt(x.col) && isInt(x.row);
+}
+function isInventory(x: unknown): boolean {
+  return isObj(x) && RESOURCES.every((r) => isNum(x[r]) && (x[r] as number) >= 0);
+}
+function isNodeId(x: unknown): boolean {
+  return x === 'hub' || isInt(x);
+}
+
+function isMachine(x: unknown): boolean {
+  return (
+    isObj(x) &&
+    isInt(x.id) &&
+    MACHINE_KINDS.includes(x.kind as never) &&
+    isCell(x.cell) &&
+    (x.output === null || isNodeId(x.output)) &&
+    isInventory(x.buffer) &&
+    (x.progress === null || isNum(x.progress)) &&
+    isInt(x.held)
+  );
+}
+
+function isWorld(x: unknown): x is World {
+  if (!isObj(x)) return false;
+  const { settings, timer, factory } = x;
+  return (
+    isObj(settings) &&
+    isNum(settings.focusMinutes) &&
+    isNum(settings.breakMinutes) &&
+    isObj(timer) &&
+    (timer.phase === 'focus' || timer.phase === 'break') &&
+    ['idle', 'running', 'paused'].includes(timer.status as string) &&
+    isNum(timer.durationMs) &&
+    (timer.runStartedAt === null || isNum(timer.runStartedAt)) &&
+    isNum(timer.elapsedBeforeRunMs) &&
+    isObj(factory) &&
+    isObj(factory.grid) &&
+    isInt(factory.grid.cols) &&
+    isInt(factory.grid.rows) &&
+    isCell(factory.hubCell) &&
+    Array.isArray(factory.deposits) &&
+    factory.deposits.every(
+      (d) => isObj(d) && isCell(d.cell) && RESOURCES.includes(d.resource as never),
+    ) &&
+    isInventory(factory.inventory) &&
+    Array.isArray(factory.machines) &&
+    factory.machines.every(isMachine) &&
+    Array.isArray(factory.hubOutputs) &&
+    factory.hubOutputs.every(isInt) &&
+    isInt(factory.nextId) &&
+    isInt(x.completedFocusSessions) &&
+    isNum(x.simulatedUntil) &&
+    (x.buildWindowEnd === null || isNum(x.buildWindowEnd))
+  );
+}

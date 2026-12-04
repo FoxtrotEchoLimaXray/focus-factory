@@ -8,6 +8,7 @@
  */
 import { addResources, createFactory, type Factory, type Result } from './factory';
 import { sparksForFocus } from './machines';
+import type { Inventory } from './resources';
 import { simulate } from './production';
 import {
   advance,
@@ -136,4 +137,56 @@ export function factoryAction(
   if (buildWindowRemainingMs(w, now) <= 0) return { ok: false, reason: BUILD_LOCKED };
   const r = action(w.factory);
   return r.ok ? { ok: true, value: { ...w, factory: r.value } } : r;
+}
+
+/** Offline progress is capped: the factory simulates at most this much missed time. */
+export const OFFLINE_CAP_MS = 8 * 60 * 60 * 1000;
+
+export interface CatchUpReport {
+  /** Real time since the world was last brought up to date. */
+  awayMs: number;
+  /** How much of that the factory actually simulated (<= the cap). */
+  simulatedMs: number;
+  capped: boolean;
+  before: Inventory;
+  after: Inventory;
+  focusCompleted: number;
+}
+
+/**
+ * advanceWorld() with the offline cap. Used on app start and on every tick, so
+ * a reopened app and a laptop waking from sleep behave the same way.
+ * The timer always moves to the real `now` (it's timestamp based); only the
+ * factory simulation is limited. Timer events past the cap still apply, so a
+ * focus session that finished while away still pays its reward.
+ */
+export function catchUp(
+  w: World,
+  now: number,
+  capMs = OFFLINE_CAP_MS,
+): WorldResult & { report: CatchUpReport } {
+  const awayMs = Math.max(0, now - w.simulatedUntil);
+  const limit = w.simulatedUntil + capMs;
+
+  let result: WorldResult;
+  if (now <= limit) {
+    result = advanceWorld(w, now);
+  } else {
+    const first = advanceWorld(w, limit);
+    // Skip the factory past the rest of the gap, then let the timer catch up.
+    const second = advanceWorld({ ...first.world, simulatedUntil: now }, now);
+    result = { world: second.world, events: [...first.events, ...second.events] };
+  }
+
+  return {
+    ...result,
+    report: {
+      awayMs,
+      simulatedMs: Math.min(awayMs, capMs),
+      capped: awayMs > capMs,
+      before: w.factory.inventory,
+      after: result.world.factory.inventory,
+      focusCompleted: result.events.filter((e) => e.type === 'focusCompleted').length,
+    },
+  };
 }

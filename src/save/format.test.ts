@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SEED, generateDeposits } from '../sim/deposits';
+import { connect, HUB } from '../sim/factory';
+import { buildAt, must, richFactory } from '../sim/testing';
+import { commandWorld, createWorld, type World } from '../sim/world';
+import { deserialize, SAVE_VERSION, serialize } from './format';
+
+const T0 = 1_700_000_000_000;
+
+function sampleWorld(): World {
+  let f = buildAt(richFactory(), 'coiler', { col: 0, row: 0 });
+  f = must(connect(f, HUB, 1));
+  f = must(connect(f, 1, HUB));
+  const w = commandWorld({ ...createWorld(T0), factory: f }, 'start', T0).world;
+  return { ...w, completedFocusSessions: 3, buildWindowEnd: T0 - 1000 };
+}
+
+/** A save exactly as milestone 3 would have written it (format v1). */
+const V1_SAVE = JSON.stringify({
+  version: 1,
+  savedAt: T0,
+  world: {
+    settings: { focusMinutes: 30, breakMinutes: 5 },
+    timer: {
+      phase: 'focus',
+      status: 'paused',
+      durationMs: 1_800_000,
+      runStartedAt: null,
+      elapsedBeforeRunMs: 600_000,
+    },
+    factory: {
+      grid: { cols: 16, rows: 12 },
+      hubCell: { col: 7, row: 5 },
+      inventory: { spark: 12, coil: 3, core: 0 },
+      machines: [
+        {
+          id: 1,
+          kind: 'coiler',
+          cell: { col: 0, row: 0 },
+          output: 'hub',
+          buffer: { spark: 2, coil: 0, core: 0 },
+          progress: 4,
+          held: 0,
+        },
+      ],
+      hubOutputs: [1],
+      nextId: 2,
+    },
+    completedFocusSessions: 2,
+    simulatedUntil: T0,
+  },
+});
+
+describe('save round trip', () => {
+  it('loads exactly what was saved', () => {
+    const w = sampleWorld();
+    const r = deserialize(serialize(w, T0 + 5));
+    expect(r).toEqual({ status: 'ok', world: w, savedAt: T0 + 5, migratedFrom: null });
+  });
+
+  it('writes the current version number', () => {
+    expect(JSON.parse(serialize(sampleWorld(), T0)).version).toBe(SAVE_VERSION);
+  });
+});
+
+describe('loading an older save (v1, milestone 3)', () => {
+  const r = deserialize(V1_SAVE);
+
+  it('upgrades to the current version', () => {
+    expect(r.status).toBe('ok');
+    if (r.status !== 'ok') return;
+    expect(r.migratedFrom).toBe(1);
+    expect(r.savedAt).toBe(T0);
+  });
+
+  it('keeps all v1 progress', () => {
+    if (r.status !== 'ok') throw new Error(r.status);
+    const w = r.world;
+    expect(w.settings).toEqual({ focusMinutes: 30, breakMinutes: 5 });
+    expect(w.timer.status).toBe('paused');
+    expect(w.timer.elapsedBeforeRunMs).toBe(600_000);
+    expect(w.factory.inventory).toEqual({ spark: 12, coil: 3, core: 0 });
+    expect(w.factory.machines[0]).toMatchObject({ id: 1, kind: 'coiler', progress: 4 });
+    expect(w.factory.hubOutputs).toEqual([1]);
+    expect(w.completedFocusSessions).toBe(2);
+  });
+
+  it('adds the fields introduced in v2', () => {
+    if (r.status !== 'ok') throw new Error(r.status);
+    expect(r.world.buildWindowEnd).toBeNull();
+    expect(r.world.factory.deposits).toEqual(
+      generateDeposits({ cols: 16, rows: 12 }, { col: 7, row: 5 }, DEFAULT_SEED),
+    );
+  });
+
+  it('round-trips after upgrading', () => {
+    if (r.status !== 'ok') throw new Error(r.status);
+    const again = deserialize(serialize(r.world, T0));
+    expect(again.status === 'ok' && again.world).toEqual(r.world);
+  });
+});
+
+describe('bad saves', () => {
+  it('treats missing data as a new game', () => {
+    expect(deserialize(null)).toEqual({ status: 'empty' });
+    expect(deserialize('')).toEqual({ status: 'empty' });
+  });
+
+  it('rejects broken JSON, missing versions and unknown versions', () => {
+    expect(deserialize('{not json').status).toBe('error');
+    expect(deserialize('{"world":{}}').status).toBe('error');
+    expect(deserialize('[1,2]').status).toBe('error');
+    expect(deserialize(JSON.stringify({ version: 0, savedAt: T0, world: {} })).status).toBe(
+      'error',
+    );
+  });
+
+  it('refuses a save from a newer version instead of guessing', () => {
+    const newer = JSON.stringify({ version: SAVE_VERSION + 1, savedAt: T0, world: {} });
+    expect(deserialize(newer)).toEqual({
+      status: 'error',
+      reason: `Save is from a newer version (v${SAVE_VERSION + 1}).`,
+    });
+  });
+
+  it('rejects damaged worlds', () => {
+    const good = JSON.parse(serialize(sampleWorld(), T0));
+    // Damaging raw JSON on purpose, so this one is deliberately untyped.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const damage = (fn: (s: Record<string, any>) => void) => {
+      const s = structuredClone(good);
+      fn(s);
+      return deserialize(JSON.stringify(s)).status;
+    };
+    expect(damage(() => {})).toBe('ok');
+    expect(damage((s) => (s.world.factory.inventory.spark = -5))).toBe('error');
+    expect(damage((s) => (s.world.factory.machines[0].kind = 'teleporter'))).toBe('error');
+    expect(damage((s) => (s.world.timer.phase = 'nap'))).toBe('error');
+    expect(damage((s) => delete s.world.factory.deposits)).toBe('error');
+    expect(damage((s) => (s.world.simulatedUntil = 'yesterday'))).toBe('error');
+  });
+
+  it('reports a v1 save that cannot be upgraded', () => {
+    const broken = JSON.stringify({ version: 1, savedAt: T0, world: null });
+    expect(deserialize(broken).status).toBe('error');
+  });
+});

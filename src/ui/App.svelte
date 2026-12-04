@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Game } from '../app/game';
+  import AwayReport from './AwayReport.svelte';
   import BuildPanel from './BuildPanel.svelte';
   import ResourceBar from './ResourceBar.svelte';
   import SelectionPanel from './SelectionPanel.svelte';
@@ -24,3 +25,4 @@
 <BuildPanel {game} />
 <SelectionPanel {game} />
 <Toast {game} />
+<AwayReport {game} />

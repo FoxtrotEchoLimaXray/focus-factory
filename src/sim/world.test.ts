@@ -5,6 +5,7 @@ import {
   advanceWorld,
   BUILD_LOCKED,
   buildWindowRemainingMs,
+  catchUp,
   commandWorld,
   createWorld,
   factoryAction,
@@ -123,5 +124,63 @@ describe('build window', () => {
     w = commandWorld(w, 'start', T0 + 26 * MIN).world;
     w = commandWorld(w, 'skip', T0 + 27 * MIN).world; // back to a break
     expect(buildWindowRemainingMs(w, T0 + 27 * MIN)).toBe(0);
+  });
+});
+
+describe('catchUp (offline progress)', () => {
+  const HOUR = 60 * MIN;
+
+  /** A coiler fed from the hub with plenty of Sparks, outputting to the hub. */
+  function busyFactory(): World {
+    const w0 = createWorld(T0);
+    let f = addResources(w0.factory, { spark: 100_000 });
+    f = buildAt(f, 'coiler', plainCell(f));
+    f = must(connect(f, HUB, 1));
+    f = must(connect(f, 1, HUB));
+    return { ...w0, factory: f };
+  }
+
+  it('simulates the whole gap when it is under the cap', () => {
+    const r = catchUp(busyFactory(), T0 + 2 * HOUR);
+    expect(r.world.factory.inventory.coil).toBe(720); // 6/min * 120 min
+    expect(r.report).toMatchObject({ awayMs: 2 * HOUR, simulatedMs: 2 * HOUR, capped: false });
+  });
+
+  it('caps factory progress at 8 hours', () => {
+    const r = catchUp(busyFactory(), T0 + 20 * HOUR);
+    expect(r.world.factory.inventory.coil).toBe(6 * 60 * 8);
+    expect(r.report).toMatchObject({ awayMs: 20 * HOUR, simulatedMs: 8 * HOUR, capped: true });
+    expect(r.world.simulatedUntil).toBe(T0 + 20 * HOUR);
+    // Afterwards, normal play continues from the real time
+    expect(catchUp(r.world, T0 + 20 * HOUR + 10_000).world.factory.inventory.coil).toBe(
+      6 * 60 * 8 + 1,
+    );
+  });
+
+  it('still moves the timer to now and pays for a focus that ended while away', () => {
+    const w = commandWorld(busyFactory(), 'start', T0).world;
+    const r = catchUp(w, T0 + 20 * HOUR);
+    expect(r.world.timer).toMatchObject({ phase: 'focus', status: 'idle' });
+    expect(r.report.focusCompleted).toBe(1);
+    expect(r.world.completedFocusSessions).toBe(1);
+  });
+
+  it('reports inventory before and after', () => {
+    const r = catchUp(busyFactory(), T0 + HOUR);
+    expect(r.report.after.coil - r.report.before.coil).toBe(360);
+    expect(r.report.after.spark).toBeLessThan(r.report.before.spark);
+  });
+
+  it('handles 8 hours of a 40-machine factory quickly', () => {
+    const w0 = busyFactory();
+    let f = w0.factory;
+    for (let i = 0; i < 39; i++) {
+      f = buildAt(addResources(f, { spark: 20 }), 'coiler', plainCell(f));
+      f = must(connect(f, HUB, f.nextId - 1));
+      f = must(connect(f, f.nextId - 1, HUB));
+    }
+    const start = performance.now();
+    catchUp({ ...w0, factory: f }, T0 + 8 * HOUR);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });

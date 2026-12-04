@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { describe, expect, it } from 'vitest';
 import { HUB } from '../sim/factory';
-import { BUILD_LOCKED } from '../sim/world';
+import { BUILD_LOCKED, commandWorld, createWorld } from '../sim/world';
 import { Game } from './game';
 
 const MIN = 60_000;
@@ -80,5 +80,25 @@ describe('Game', () => {
     game.setMode({ type: 'place', kind: 'coiler' });
     advanceBy(5 * MIN);
     expect(get(game.ui).mode).toEqual({ type: 'select' });
+  });
+});
+
+describe('Game with a loaded world', () => {
+  it('catches up on start and reports time away', () => {
+    const T0 = 1_700_000_000_000;
+    let w = createWorld(T0);
+    w = commandWorld(w, 'start', T0).world;
+    const game = new Game(() => T0 + 3 * 60 * MIN, w);
+    game.tick();
+    expect(get(game.away)).toMatchObject({ awayMs: 3 * 60 * MIN, focusCompleted: 1 });
+    expect(game.world.factory.inventory.spark).toBe(100);
+    game.dismissAway();
+    expect(get(game.away)).toBeNull();
+  });
+
+  it('does not report short gaps', () => {
+    const { game, advanceBy } = setup();
+    advanceBy(60_000);
+    expect(get(game.away)).toBeNull();
   });
 });
