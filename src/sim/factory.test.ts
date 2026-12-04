@@ -5,6 +5,10 @@ import {
   build,
   connect,
   createFactory,
+  disconnect,
+  moveMachine,
+  nodeAt,
+  removeMachine,
   type Factory,
   type Result,
 } from './factory';
@@ -118,5 +122,76 @@ describe('drills and deposits', () => {
     f = buildAt(f, 'crucible', plainCell(f)); // 3: uses coils
     expect(connect(f, 1, 3).ok).toBe(true);
     expect(connect(f, 2, 3).ok).toBe(false);
+  });
+});
+
+describe('move, remove, disconnect', () => {
+  /** Hub -> Coiler(1) -> Fuser(2) -> Hub, Hub also feeds the Fuser. */
+  function chain(): Factory {
+    let f = rich();
+    f = buildAt(f, 'coiler', { col: 0, row: 0 });
+    f = buildAt(f, 'fuser', { col: 1, row: 0 });
+    for (const [a, b] of [
+      [HUB, 1],
+      [HUB, 2],
+      [1, 2],
+      [2, HUB],
+    ] as const) {
+      f = ok(connect(f, a, b));
+    }
+    return f;
+  }
+
+  it('moving keeps links and frees the old tile', () => {
+    const f = ok(moveMachine(chain(), 1, { col: 0, row: 3 }));
+    expect(f.machines[0].cell).toEqual({ col: 0, row: 3 });
+    expect(f.machines[0].output).toBe(2);
+    expect(f.hubOutputs).toEqual([1, 2]);
+    expect(nodeAt(f, { col: 0, row: 0 })).toBeNull();
+    expect(nodeAt(f, { col: 0, row: 3 })).toBe(1);
+  });
+
+  it('moving onto a taken tile, or a drill off a deposit, fails', () => {
+    const f = chain();
+    expect(moveMachine(f, 1, { col: 1, row: 0 }).ok).toBe(false);
+    expect(moveMachine(f, 1, f.hubCell).ok).toBe(false);
+    const d = buildAt(f, 'drill', depositCell(f, 'spark'));
+    expect(moveMachine(d, 3, plainCell(d))).toEqual({
+      ok: false,
+      reason: 'Drills must sit on a deposit.',
+    });
+  });
+
+  it('a drill moved to a different deposit drops a link that no longer fits', () => {
+    let f = rich();
+    f = buildAt(f, 'drill', depositCell(f, 'coil')); // 1
+    f = buildAt(f, 'crucible', plainCell(f)); // 2 (uses coils)
+    f = ok(connect(f, 1, 2));
+    f = ok(moveMachine(f, 1, depositCell(f, 'spark')));
+    expect(f.machines[0].output).toBeNull();
+  });
+
+  it('removing refunds the cost and returns buffered items, and clears links to it', () => {
+    let f = chain();
+    f.machines[1].buffer.coil = 3; // pretend the fuser holds 3 coils
+    const before = f.inventory;
+    f = ok(removeMachine(f, 2));
+    expect(f.machines.map((m) => m.id)).toEqual([1]);
+    expect(f.machines[0].output).toBeNull(); // coiler pointed at the fuser
+    expect(f.hubOutputs).toEqual([1]);
+    expect(f.inventory).toEqual({ ...before, spark: before.spark + 40, coil: before.coil + 8 + 3 });
+  });
+
+  it('build then remove is free', () => {
+    const f = rich();
+    const g = ok(removeMachine(buildAt(f, 'kiln', { col: 0, row: 0 }), 1));
+    expect(g.inventory).toEqual(f.inventory);
+  });
+
+  it('disconnect removes machine and hub links', () => {
+    let f = ok(disconnect(chain(), 1, 2));
+    expect(f.machines[0].output).toBeNull();
+    f = ok(disconnect(f, HUB, 2));
+    expect(f.hubOutputs).toEqual([1]);
   });
 });

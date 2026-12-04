@@ -1,0 +1,35 @@
+/* Shared look for floating panels. Imported once by App.svelte. */
+.ff-panel {
+  position: absolute;
+  padding: 10px 12px;
+  background: rgba(20, 22, 28, 0.94);
+  border: 2px solid #3a4050;
+  border-radius: 6px;
+  color: #e6e8ee;
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.ff-panel button {
+  font: inherit;
+  color: inherit;
+  background: #2b303a;
+  border: 1px solid #3a4050;
+  border-radius: 4px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.ff-panel button:hover:not(:disabled) {
+  background: #343a46;
+}
+.ff-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ff-panel button.active {
+  border-color: #e8794a;
+  color: #e8794a;
+}
+.ff-panel .muted {
+  color: #9aa3b5;
+}

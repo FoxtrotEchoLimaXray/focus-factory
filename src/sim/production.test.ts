@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HUB, addResources, build, connect, createFactory, type Factory } from './factory';
-import { simulate } from './production';
+import { machineStatus, simulate } from './production';
 import { buildAt, depositCell } from './testing';
 
 function must(r: { ok: true; value: Factory } | { ok: false; reason: string }): Factory {
@@ -139,5 +139,22 @@ describe('drills', () => {
     expect(s.inventory.spark).toBe(0);
     s = simulate(s, 3, { drillsActive: true }).factory; // 7 + 3 = 10 s of work
     expect(s.inventory.spark).toBe(1);
+  });
+});
+
+describe('machineStatus', () => {
+  it('describes what a machine is doing', () => {
+    let f = addResources(createFactory(), { spark: 100 });
+    f = buildAt(f, 'coiler', { col: 0, row: 0 });
+    expect(machineStatus(f, f.machines[0], false)).toBe('unlinked');
+    f = must(connect(f, 1, HUB));
+    expect(machineStatus(f, f.machines[0], false)).toBe('starved');
+    f = must(connect(f, HUB, 1));
+    f = simulate(f, 1).factory;
+    expect(machineStatus(f, f.machines[0], false)).toBe('working');
+
+    let d = addResources(createFactory(), { spark: 40 });
+    d = must(connect(buildAt(d, 'drill', depositCell(d, 'spark')), 1, HUB));
+    expect(machineStatus(d, d.machines[0], false)).toBe('waiting-focus');
   });
 });

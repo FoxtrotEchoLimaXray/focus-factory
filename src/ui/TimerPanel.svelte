@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import type { Game } from '../app/game';
   import { LIMITS, remainingMs } from '../sim/timer';
   import { formatClock } from './format';
@@ -9,13 +8,11 @@
   // svelte-ignore state_referenced_locally
   const gameState = game.state;
 
-  // Display refresh only (4 Hz). The simulation tick lives in Game.
-  let now = $state(Date.now());
-  const refresh = setInterval(() => (now = Date.now()), 250);
-  onDestroy(() => clearInterval(refresh));
+  // svelte-ignore state_referenced_locally
+  const now = game.now;
 
   const timer = $derived($gameState.timer);
-  const remaining = $derived(remainingMs(timer, now));
+  const remaining = $derived(remainingMs(timer, $now));
   const progress = $derived(1 - remaining / timer.durationMs);
   const clock = $derived(formatClock(remaining));
   const label = $derived(timer.phase === 'focus' ? 'Focus' : 'Break');

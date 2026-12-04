@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addResources, connect, HUB } from './factory';
+import { addResources, build, connect, HUB } from './factory';
 import { buildAt, depositCell, must, plainCell } from './testing';
-import { advanceWorld, commandWorld, createWorld, type World } from './world';
+import {
+  advanceWorld,
+  BUILD_LOCKED,
+  buildWindowRemainingMs,
+  commandWorld,
+  createWorld,
+  factoryAction,
+  type World,
+} from './world';
 
 const MIN = 60_000;
 const T0 = 1_700_000_000_000;
@@ -66,5 +74,54 @@ describe('advanceWorld', () => {
     const back = advanceWorld(w, T0 - 10 * MIN).world;
     expect(back.factory.inventory.spark).toBe(0);
     expect(back.simulatedUntil).toBe(T0 - 10 * MIN);
+  });
+});
+
+describe('build window', () => {
+  const coilerAt = (w: World) =>
+    factoryAction(w, T0, (f) => build(f, 'coiler', { col: 0, row: 0 }));
+
+  function afterFocus(): World {
+    const w = commandWorld(createWorld(T0), 'start', T0).world;
+    return advanceWorld(w, T0 + 25 * MIN).world; // break running, 100 sparks
+  }
+
+  it('is closed at the start and during focus', () => {
+    const w = createWorld(T0);
+    expect(buildWindowRemainingMs(w, T0)).toBe(0);
+    expect(coilerAt(w)).toEqual({ ok: false, reason: BUILD_LOCKED });
+    const focusing = commandWorld(w, 'start', T0).world;
+    expect(buildWindowRemainingMs(focusing, T0 + MIN)).toBe(0);
+  });
+
+  it('opens for the break length after a completed focus', () => {
+    const w = afterFocus();
+    expect(buildWindowRemainingMs(w, T0 + 25 * MIN)).toBe(5 * MIN);
+    expect(buildWindowRemainingMs(w, T0 + 29 * MIN)).toBe(MIN);
+    const built = factoryAction(w, T0 + 26 * MIN, (f) => build(f, 'coiler', { col: 0, row: 0 }));
+    expect(built.ok).toBe(true);
+    const late = advanceWorld(w, T0 + 30 * MIN).world;
+    expect(buildWindowRemainingMs(late, T0 + 30 * MIN)).toBe(0);
+  });
+
+  it('does not open when focus is skipped', () => {
+    let w = commandWorld(createWorld(T0), 'start', T0).world;
+    w = commandWorld(w, 'skip', T0 + MIN).world;
+    expect(w.timer.phase).toBe('break');
+    expect(buildWindowRemainingMs(w, T0 + MIN)).toBe(0);
+  });
+
+  it('is not extended by pausing the break', () => {
+    let w = afterFocus();
+    w = commandWorld(w, 'pause', T0 + 26 * MIN).world;
+    expect(buildWindowRemainingMs(w, T0 + 29 * MIN)).toBe(MIN);
+    expect(buildWindowRemainingMs(w, T0 + 31 * MIN)).toBe(0);
+  });
+
+  it('closes when the break is skipped, and a skipped focus cannot reopen it', () => {
+    let w = commandWorld(afterFocus(), 'skip', T0 + 26 * MIN).world; // to focus
+    w = commandWorld(w, 'start', T0 + 26 * MIN).world;
+    w = commandWorld(w, 'skip', T0 + 27 * MIN).world; // back to a break
+    expect(buildWindowRemainingMs(w, T0 + 27 * MIN)).toBe(0);
   });
 });

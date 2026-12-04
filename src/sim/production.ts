@@ -124,3 +124,21 @@ export function simulate(
   }
   return { factory: next, produced };
 }
+
+export type MachineStatus = 'working' | 'starved' | 'blocked' | 'unlinked' | 'waiting-focus';
+
+export const STATUS_TEXT: Record<MachineStatus, string> = {
+  working: 'Working',
+  starved: 'Waiting for inputs',
+  blocked: 'Output is backed up',
+  unlinked: 'No output link',
+  'waiting-focus': 'Waits for a focus session',
+};
+
+/** A one-word summary for the UI and the renderer's status light. */
+export function machineStatus(f: Factory, m: Machine, focusRunning: boolean): MachineStatus {
+  if (m.output === null) return 'unlinked';
+  if (m.held > 0 || machineOutput(f, m) === null) return 'blocked';
+  if (isDrill(m.kind) && !focusRunning) return 'waiting-focus';
+  return m.progress !== null ? 'working' : 'starved';
+}

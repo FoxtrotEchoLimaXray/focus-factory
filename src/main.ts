@@ -1,20 +1,39 @@
 import { mount } from 'svelte';
+import { derived, get } from 'svelte/store';
 import { Game } from './app/game';
-import { FactoryView } from './render/FactoryView';
+import { FactoryView, type ViewState } from './render/FactoryView';
+import { buildWindowRemainingMs, isFocusRunning } from './sim/world';
 import App from './ui/App.svelte';
 
 const factoryHost = document.getElementById('factory');
 const uiHost = document.getElementById('ui');
 if (!factoryHost || !uiHost) throw new Error('#factory or #ui element missing');
 
-const game = new Game();
+// Dev builds get a clock that can be pushed forward from the console:
+//   dev.skip(25)  -> jump 25 minutes ahead (finishes a running focus session)
+let devOffsetMs = 0;
+const game = new Game(() => Date.now() + devOffsetMs);
 game.startLoop();
 
-// Dev-only console access until milestone 4 adds the build UI, e.g.
-//   game.build('coiler', { col: 0, row: 0 }); game.connect('hub', 1); game.connect(1, 'hub')
-//   game.world.factory.deposits lists drill spots
-if (import.meta.env.DEV) Object.assign(window, { game });
+if (import.meta.env.DEV) {
+  const dev = {
+    skip(minutes: number) {
+      devOffsetMs += minutes * 60_000;
+      game.tick();
+    },
+  };
+  Object.assign(window, { game, dev });
+}
 
 mount(App, { target: uiHost, props: { game } });
-const view = await FactoryView.create(factoryHost, game.world.factory);
-game.state.subscribe((w) => view.setFactory(w.factory));
+
+const viewState = derived([game.state, game.ui], ([w, ui]): ViewState => ({
+  factory: w.factory,
+  ui,
+  focusRunning: isFocusRunning(w.timer),
+  canBuild: buildWindowRemainingMs(w, game.clock()) > 0,
+}));
+const view = await FactoryView.create(factoryHost, get(viewState), {
+  onTap: (c) => game.tapCell(c),
+});
+viewState.subscribe((s) => view.setState(s));

@@ -6,7 +6,7 @@
  * lands at the moment the session ended, even if we're catching up hours
  * later. Live play and offline catch-up both go through advanceWorld().
  */
-import { addResources, createFactory, type Factory } from './factory';
+import { addResources, createFactory, type Factory, type Result } from './factory';
 import { sparksForFocus } from './machines';
 import { simulate } from './production';
 import {
@@ -15,6 +15,7 @@ import {
   createTimer,
   DEFAULT_TIMER_SETTINGS,
   dispatch,
+  phaseDurationMs,
   sanitizeSettings,
   type TimerCommand,
   type TimerEvent,
@@ -29,6 +30,11 @@ export interface World {
   completedFocusSessions: number;
   /** Timestamp up to which the factory has been simulated, in whole seconds. */
   simulatedUntil: number;
+  /**
+   * When the current build window closes. It opens only when a focus session
+   * completes and lasts the break's length; pausing the break does not extend it.
+   */
+  buildWindowEnd: number | null;
 }
 
 export interface WorldResult {
@@ -45,6 +51,7 @@ export function createWorld(now: number, settings = DEFAULT_TIMER_SETTINGS): Wor
     factory: createFactory(),
     completedFocusSessions: 0,
     simulatedUntil: now,
+    buildWindowEnd: null,
   };
 }
 
@@ -64,12 +71,20 @@ function runFactory(w: World, until: number, drillsActive: boolean): World {
 }
 
 function applyEvent(w: World, e: TimerEvent): World {
-  if (e.type !== 'focusCompleted') return w;
-  return {
-    ...w,
-    completedFocusSessions: w.completedFocusSessions + 1,
-    factory: addResources(w.factory, { spark: sparksForFocus(e.durationMs) }),
-  };
+  switch (e.type) {
+    case 'focusCompleted':
+      return {
+        ...w,
+        completedFocusSessions: w.completedFocusSessions + 1,
+        factory: addResources(w.factory, { spark: sparksForFocus(e.durationMs) }),
+        buildWindowEnd: e.at + phaseDurationMs(w.settings, 'break'),
+      };
+    case 'skipped':
+      // Skipping a focus must not open a window; skipping a break closes it.
+      return { ...w, buildWindowEnd: null };
+    case 'breakCompleted':
+      return w;
+  }
 }
 
 /** Bring the timer and the factory up to `now`. */
@@ -94,10 +109,9 @@ export function advanceWorld(w: World, now: number): WorldResult {
 export function commandWorld(w: World, cmd: TimerCommand, now: number): WorldResult {
   const caughtUp = advanceWorld(w, now);
   const { state, events } = dispatch(caughtUp.world.timer, caughtUp.world.settings, cmd, now);
-  return {
-    world: { ...caughtUp.world, timer: state },
-    events: [...caughtUp.events, ...events],
-  };
+  let world: World = { ...caughtUp.world, timer: state };
+  for (const e of events) world = applyEvent(world, e);
+  return { world, events: [...caughtUp.events, ...events] };
 }
 
 export function setWorldSettings(w: World, settings: TimerSettings): World {
@@ -105,6 +119,21 @@ export function setWorldSettings(w: World, settings: TimerSettings): World {
   return { ...w, settings: s, timer: applySettings(w.timer, s) };
 }
 
-export function updateFactory(w: World, factory: Factory): World {
-  return { ...w, factory };
+export const BUILD_LOCKED = 'Building opens during the break after a completed focus session.';
+
+/** Milliseconds left to build; 0 when the window is closed. */
+export function buildWindowRemainingMs(w: World, now: number): number {
+  if (w.timer.phase !== 'break' || w.buildWindowEnd === null) return 0;
+  return Math.max(0, w.buildWindowEnd - now);
+}
+
+/** Apply a factory change (build/move/remove/link) if the build window is open. */
+export function factoryAction(
+  w: World,
+  now: number,
+  action: (f: Factory) => Result<Factory>,
+): Result<World> {
+  if (buildWindowRemainingMs(w, now) <= 0) return { ok: false, reason: BUILD_LOCKED };
+  const r = action(w.factory);
+  return r.ok ? { ok: true, value: { ...w, factory: r.value } } : r;
 }

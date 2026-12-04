@@ -1,128 +1,311 @@
-import { Application, Container, Graphics } from 'pixi.js';
-import type { Factory } from '../sim/factory';
-import { fitTileSize, type GridSize } from '../sim/grid';
-import type { Resource } from '../sim/resources';
+import { Application, Container, Graphics, Rectangle, type FederatedPointerEvent } from 'pixi.js';
+import type { Mode, UiState } from '../app/interaction';
+import {
+  HUB,
+  getMachine,
+  isCellFree,
+  machineOutput,
+  type Factory,
+  type NodeId,
+} from '../sim/factory';
+import { depositAt } from '../sim/deposits';
+import { fitTileSize, isInside, type Cell } from '../sim/grid';
+import { canAfford } from '../sim/factory';
+import { isDrill, MACHINES, type MachineKind } from '../sim/machines';
+import { machineStatus } from '../sim/production';
+import { COLORS, RESOURCE_COLORS, STATUS_COLORS } from './palette';
+import { drawDeposit, drawHub, drawMachine } from './shapes';
 
-const COLORS = {
-  background: 0x1b1d23,
-  floor: 0x262a33,
-  floorAlt: 0x2b303a,
-  line: 0x3a4050,
-  hub: 0x4a5468,
-  hubTrim: 0xe8794a,
-};
+/** Everything the view needs to draw a frame. It only reads this. */
+export interface ViewState {
+  factory: Factory;
+  ui: UiState;
+  focusRunning: boolean;
+  canBuild: boolean;
+}
 
-/** Placeholder deposit art: pebbles in the resource's colour. */
-const DEPOSIT_COLORS: Record<Resource, number> = {
-  spark: 0xf2c94c,
-  coil: 0x56ccf2,
-  core: 0xbb6bd9,
-};
+export interface ViewCallbacks {
+  onTap: (cell: Cell) => void;
+}
 
-/** Pebble positions within a tile, as fractions of the tile size. */
-const PEBBLES = [
-  [0.2, 0.25, 0.18],
-  [0.55, 0.15, 0.14],
-  [0.65, 0.55, 0.2],
-  [0.25, 0.62, 0.14],
-] as const;
+/** Belt animation speed, in tiles per second. Decoration only. */
+const BELT_SPEED = 0.6;
 
-/** Draws the factory. Reads sim data only; never mutates it. */
+/** Draws the factory and turns pointer input into tile taps. */
 export class FactoryView {
   private readonly world = new Container();
   private readonly floor = new Graphics();
-  private factory: Factory;
-  /** Identifies what the static floor layer was last drawn for. */
+  private readonly links = new Graphics();
+  private readonly machines = new Graphics();
+  private readonly overlay = new Graphics();
+
+  private state: ViewState;
+  private tile = 1;
+  private hover: Cell | null = null;
   private floorKey = '';
+  private beltPhase = 0;
 
   private constructor(
     private readonly app: Application,
-    factory: Factory,
+    state: ViewState,
+    callbacks: ViewCallbacks,
   ) {
-    this.factory = factory;
-    this.world.addChild(this.floor);
+    this.state = state;
+    this.world.addChild(this.floor, this.links, this.machines, this.overlay);
     app.stage.addChild(this.world);
+
+    this.world.eventMode = 'static';
+    this.world.cursor = 'pointer';
+    this.world.on('pointertap', (e: FederatedPointerEvent) => {
+      const cell = this.cellAt(e);
+      if (cell) callbacks.onTap(cell);
+    });
+    this.world.on('pointermove', (e: FederatedPointerEvent) => this.setHover(this.cellAt(e)));
+    this.world.on('pointerleave', () => this.setHover(null));
+
+    // Simulation is 1 Hz; belts animate at the display frame rate.
+    app.ticker.add((t) => {
+      this.beltPhase = (this.beltPhase + (t.deltaMS / 1000) * BELT_SPEED) % 1;
+      this.drawLinks();
+    });
   }
 
-  static async create(host: HTMLElement, factory: Factory): Promise<FactoryView> {
+  static async create(
+    host: HTMLElement,
+    state: ViewState,
+    callbacks: ViewCallbacks,
+  ): Promise<FactoryView> {
     const app = new Application();
     await app.init({
       resizeTo: host,
       background: COLORS.background,
-      antialias: false,
+      antialias: true,
       autoDensity: true,
       resolution: window.devicePixelRatio || 1,
     });
     host.appendChild(app.canvas);
 
-    const view = new FactoryView(app, factory);
+    const view = new FactoryView(app, state, callbacks);
     view.layout();
     app.renderer.on('resize', () => view.layout());
     return view;
   }
 
-  /** Called whenever the sim state changes. Static layers redraw only if needed. */
-  setFactory(factory: Factory): void {
-    this.factory = factory;
-    const key = JSON.stringify([factory.grid, factory.hubCell, factory.deposits]);
+  setState(state: ViewState): void {
+    this.state = state;
+    const key = this.staticKey();
     if (key !== this.floorKey) this.layout();
+    else this.redrawDynamic();
   }
 
-  private get grid(): GridSize {
-    return this.factory.grid;
+  // ---- geometry ----
+
+  private staticKey(): string {
+    const f = this.state.factory;
+    return JSON.stringify([f.grid, f.hubCell, f.deposits]);
   }
 
-  /** Recompute tile size, redraw static layers and center the grid. */
+  private cellAt(e: FederatedPointerEvent): Cell | null {
+    const p = e.getLocalPosition(this.world);
+    const cell = { col: Math.floor(p.x / this.tile), row: Math.floor(p.y / this.tile) };
+    return isInside(this.state.factory.grid, cell) ? cell : null;
+  }
+
+  private setHover(cell: Cell | null): void {
+    if (cell?.col === this.hover?.col && cell?.row === this.hover?.row) return;
+    this.hover = cell;
+    this.drawOverlay();
+  }
+
+  private center(cell: Cell): [number, number] {
+    return [(cell.col + 0.5) * this.tile, (cell.row + 0.5) * this.tile];
+  }
+
+  private nodeCell(id: NodeId): Cell | null {
+    const f = this.state.factory;
+    return id === HUB ? f.hubCell : (getMachine(f, id)?.cell ?? null);
+  }
+
   private layout(): void {
+    const { grid } = this.state.factory;
     const { width, height } = this.app.screen;
-    const tile = fitTileSize(this.grid, width, height);
-    this.drawFloor(tile);
-    this.floorKey = JSON.stringify([this.grid, this.factory.hubCell, this.factory.deposits]);
+    this.tile = fitTileSize(grid, width, height);
     this.world.position.set(
-      Math.floor((width - tile * this.grid.cols) / 2),
-      Math.floor((height - tile * this.grid.rows) / 2),
+      Math.floor((width - this.tile * grid.cols) / 2),
+      Math.floor((height - this.tile * grid.rows) / 2),
     );
+    this.world.hitArea = new Rectangle(0, 0, this.tile * grid.cols, this.tile * grid.rows);
+    this.drawFloor();
+    this.floorKey = this.staticKey();
+    this.redrawDynamic();
   }
 
-  private drawFloor(tile: number): void {
-    const g = this.floor.clear();
-    const { cols, rows } = this.grid;
+  private redrawDynamic(): void {
+    this.drawMachines();
+    this.drawLinks();
+    this.drawOverlay();
+  }
 
-    // Checkerboard tiles
+  // ---- layers ----
+
+  private drawFloor(): void {
+    const g = this.floor.clear();
+    const t = this.tile;
+    const f = this.state.factory;
+    const { cols, rows } = f.grid;
+
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        g.rect(c * tile, r * tile, tile, tile).fill((r + c) % 2 ? COLORS.floorAlt : COLORS.floor);
+        g.rect(c * t, r * t, t, t).fill((r + c) % 2 ? COLORS.floorAlt : COLORS.floor);
       }
     }
+    for (const d of f.deposits) drawDeposit(g, d.resource, d.cell.col * t, d.cell.row * t, t);
 
-    // Deposits
-    for (const d of this.factory.deposits) {
-      const x = d.cell.col * tile;
-      const y = d.cell.row * tile;
-      g.rect(x, y, tile, tile).fill({ color: DEPOSIT_COLORS[d.resource], alpha: 0.12 });
-      for (const [px, py, size] of PEBBLES) {
-        const s = Math.max(2, Math.round(size * tile));
-        g.rect(x + Math.round(px * tile), y + Math.round(py * tile), s, s).fill(
-          DEPOSIT_COLORS[d.resource],
-        );
-      }
-    }
-
-    // Grid lines
-    for (let c = 0; c <= cols; c++) g.moveTo(c * tile, 0).lineTo(c * tile, rows * tile);
-    for (let r = 0; r <= rows; r++) g.moveTo(0, r * tile).lineTo(cols * tile, r * tile);
+    for (let c = 0; c <= cols; c++) g.moveTo(c * t, 0).lineTo(c * t, rows * t);
+    for (let r = 0; r <= rows; r++) g.moveTo(0, r * t).lineTo(cols * t, r * t);
     g.stroke({ width: 1, color: COLORS.line, pixelLine: true });
 
-    // Hub: a framed block with a diamond on top
-    const { col, row } = this.factory.hubCell;
-    const pad = Math.round(tile * 0.08);
-    const hx = col * tile + pad;
-    const hy = row * tile + pad;
-    const hs = tile - pad * 2;
-    g.rect(hx, hy, hs, hs).fill(COLORS.hub).stroke({ width: 2, color: COLORS.hubTrim });
-    const cx = col * tile + tile / 2;
-    const cy = row * tile + tile / 2;
-    const r = tile * 0.18;
-    g.poly([cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy]).fill(COLORS.hubTrim);
+    drawHub(g, f.hubCell.col * t, f.hubCell.row * t, t);
+  }
+
+  private drawMachines(): void {
+    const g = this.machines.clear();
+    const t = this.tile;
+    const { factory: f, focusRunning } = this.state;
+
+    for (const m of f.machines) {
+      const x = m.cell.col * t;
+      const y = m.cell.row * t;
+      drawMachine(g, m.kind, x, y, t);
+
+      // Status light (top-right corner)
+      const status = machineStatus(f, m, focusRunning);
+      g.circle(x + t * 0.8, y + t * 0.2, Math.max(2, t * 0.07))
+        .fill(STATUS_COLORS[status])
+        .stroke({ width: 1, color: 0x14161c });
+
+      // Craft progress (bottom edge)
+      if (m.progress !== null) {
+        const frac = m.progress / MACHINES[m.kind].recipe.seconds;
+        const w = t * 0.76;
+        g.rect(x + t * 0.12, y + t * 0.8, w, Math.max(2, t * 0.06)).fill(0x14161c);
+        g.rect(x + t * 0.12, y + t * 0.8, w * frac, Math.max(2, t * 0.06)).fill(COLORS.valid);
+      }
+    }
+  }
+
+  /** One belt: dashes flowing from a to b, plus an arrowhead. */
+  private drawBelt(g: Graphics, a: Cell, b: Cell, color: number, moving: boolean): void {
+    const [ax, ay] = this.center(a);
+    const [bx, by] = this.center(b);
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len === 0) return;
+    const ux = (bx - ax) / len;
+    const uy = (by - ay) / len;
+    const inset = this.tile * 0.4;
+    const start = inset;
+    const end = len - inset;
+    if (end <= start) return;
+
+    const dash = this.tile * 0.18;
+    const period = dash * 2;
+    const offset = moving ? this.beltPhase * this.tile : 0;
+    const width = Math.max(2, this.tile * 0.08);
+
+    g.moveTo(ax + ux * start, ay + uy * start)
+      .lineTo(ax + ux * end, ay + uy * end)
+      .stroke({ width: width * 2.2, color: 0x14161c, alpha: 0.6 });
+
+    for (let d = start - period + (offset % period); d < end; d += period) {
+      const s0 = Math.max(start, d);
+      const s1 = Math.min(end, d + dash);
+      if (s1 > s0) g.moveTo(ax + ux * s0, ay + uy * s0).lineTo(ax + ux * s1, ay + uy * s1);
+    }
+    g.stroke({ width, color, alpha: moving ? 1 : 0.45 });
+
+    // Arrowhead at the target end
+    const h = this.tile * 0.16;
+    const tx = ax + ux * end;
+    const ty = ay + uy * end;
+    g.poly([
+      tx,
+      ty,
+      tx - ux * h - uy * h * 0.7,
+      ty - uy * h + ux * h * 0.7,
+      tx - ux * h + uy * h * 0.7,
+      ty - uy * h - ux * h * 0.7,
+    ]).fill({ color, alpha: moving ? 1 : 0.45 });
+  }
+
+  private drawLinks(): void {
+    const g = this.links.clear();
+    const { factory: f, focusRunning } = this.state;
+
+    for (const id of f.hubOutputs) {
+      const m = getMachine(f, id);
+      if (!m) continue;
+      const moving = machineStatus(f, m, focusRunning) === 'working';
+      this.drawBelt(g, f.hubCell, m.cell, COLORS.hubLink, moving);
+    }
+    for (const m of f.machines) {
+      if (m.output === null) continue;
+      const to = this.nodeCell(m.output);
+      const res = machineOutput(f, m);
+      if (!to || !res) continue;
+      const moving = machineStatus(f, m, focusRunning) === 'working';
+      this.drawBelt(g, m.cell, to, RESOURCE_COLORS[res], moving);
+    }
+  }
+
+  private drawOverlay(): void {
+    const g = this.overlay.clear();
+    const t = this.tile;
+    const { factory: f, ui, canBuild } = this.state;
+
+    // Selection outline
+    if (ui.selected !== null) {
+      const cell = this.nodeCell(ui.selected);
+      if (cell) {
+        g.rect(cell.col * t + 1, cell.row * t + 1, t - 2, t - 2).stroke({
+          width: 3,
+          color: COLORS.accent,
+        });
+      }
+    }
+
+    const hover = this.hover;
+    if (!hover) return;
+    const mode: Mode = ui.mode;
+
+    if (canBuild && (mode.type === 'place' || mode.type === 'move')) {
+      const kind: MachineKind | undefined =
+        mode.type === 'place' ? mode.kind : getMachine(f, mode.id)?.kind;
+      if (!kind) return;
+      const ok =
+        isCellFree(f, hover) &&
+        (!isDrill(kind) || depositAt(f.deposits, hover) !== undefined) &&
+        (mode.type === 'move' || canAfford(f, kind));
+      drawMachine(g, kind, hover.col * t, hover.row * t, t, 0.55);
+      g.rect(hover.col * t + 1, hover.row * t + 1, t - 2, t - 2).stroke({
+        width: 2,
+        color: ok ? COLORS.valid : COLORS.invalid,
+      });
+      return;
+    }
+
+    if (canBuild && mode.type === 'link') {
+      const from = this.nodeCell(mode.from);
+      if (from) {
+        const [ax, ay] = this.center(from);
+        const [bx, by] = this.center(hover);
+        g.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 2, color: COLORS.accent, alpha: 0.8 });
+      }
+    }
+
+    g.rect(hover.col * t + 1, hover.row * t + 1, t - 2, t - 2).stroke({
+      width: 1,
+      color: COLORS.glyph,
+      alpha: 0.5,
+    });
   }
 }

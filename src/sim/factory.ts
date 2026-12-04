@@ -142,6 +142,78 @@ export function connect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
   return { ok: true, value: next };
 }
 
+/** Remove a link. Hub links and machine output links are both supported. */
+export function disconnect(f: Factory, from: NodeId, to: NodeId): Result<Factory> {
+  const next = cloneFactory(f);
+  if (from === HUB) {
+    if (typeof to !== 'number') return { ok: false, reason: 'Unknown target.' };
+    next.hubOutputs = next.hubOutputs.filter((id) => id !== to);
+    return { ok: true, value: next };
+  }
+  const m = getMachine(next, from);
+  if (!m) return { ok: false, reason: 'Unknown source.' };
+  if (m.output === to) m.output = null;
+  return { ok: true, value: next };
+}
+
+/** Move finished-but-undelivered items back into the hub inventory. */
+function flushHeld(f: Factory, m: Machine): void {
+  const res = machineOutput(f, m);
+  if (res && m.held > 0) f.inventory[res] += m.held;
+  m.held = 0;
+}
+
+/** Drop an output link the machine can no longer use (e.g. a Drill on a new deposit). */
+function dropInvalidOutput(f: Factory, m: Machine): void {
+  if (typeof m.output !== 'number') return;
+  const dst = getMachine(f, m.output);
+  const res = machineOutput(f, m);
+  if (!dst || !res || !MACHINES[dst.kind].recipe.inputs[res]) m.output = null;
+}
+
+/** Move a machine to a free tile. Links are kept where they still make sense. */
+export function moveMachine(f: Factory, id: number, cell: Cell): Result<Factory> {
+  const m = getMachine(f, id);
+  if (!m) return { ok: false, reason: 'Unknown machine.' };
+  if (sameCell(m.cell, cell)) return { ok: true, value: f };
+  if (!isCellFree(f, cell)) return { ok: false, reason: 'That tile is not free.' };
+  if (isDrill(m.kind) && !depositAt(f.deposits, cell)) {
+    return { ok: false, reason: 'Drills must sit on a deposit.' };
+  }
+  const next = cloneFactory(f);
+  const nm = getMachine(next, id)!;
+  // A Drill's output type can change with the deposit; hand back what it holds.
+  if (isDrill(nm.kind)) flushHeld(next, nm);
+  nm.cell = { ...cell };
+  dropInvalidOutput(next, nm);
+  return { ok: true, value: next };
+}
+
+/** Remove a machine: full refund, its buffered and held items return to the hub. */
+export function removeMachine(f: Factory, id: number): Result<Factory> {
+  const m = getMachine(f, id);
+  if (!m) return { ok: false, reason: 'Unknown machine.' };
+  const next = cloneFactory(f);
+  const nm = getMachine(next, id)!;
+  flushHeld(next, nm);
+  for (const r of Object.keys(nm.buffer) as (keyof Inventory)[]) {
+    next.inventory[r] += nm.buffer[r];
+  }
+  for (const [r, n] of Object.entries(MACHINES[nm.kind].cost) as [keyof Inventory, number][]) {
+    next.inventory[r] += n;
+  }
+  next.machines = next.machines.filter((x) => x.id !== id);
+  next.hubOutputs = next.hubOutputs.filter((x) => x !== id);
+  for (const other of next.machines) if (other.output === id) other.output = null;
+  return { ok: true, value: next };
+}
+
+/** What occupies a tile: the hub, a machine id, or nothing. */
+export function nodeAt(f: Factory, cell: Cell): NodeId | null {
+  if (sameCell(f.hubCell, cell)) return HUB;
+  return f.machines.find((m) => sameCell(m.cell, cell))?.id ?? null;
+}
+
 /** Grant the reward for a completed focus session. */
 export function addResources(f: Factory, gain: Partial<Inventory>): Factory {
   const next = cloneFactory(f);
