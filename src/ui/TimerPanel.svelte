@@ -35,7 +35,9 @@
 <section class="panel" class:break={timer.phase === 'break'}>
   <header>
     <span class="phase">{label}</span>
-    <span class="sessions" title="Focus sessions completed">◆ {$gameState.completedFocusSessions}</span>
+    <span class="sessions" title="Focus sessions completed">
+      ◆ {$gameState.completedFocusSessions}
+    </span>
   </header>
 
   <div class="clock" class:paused={timer.status === 'paused'}>{clock}</div>
@@ -53,9 +55,9 @@
     {#if timer.status !== 'idle'}
       <button onclick={() => game.command('reset')}>Reset</button>
     {/if}
-    <button class="icon" aria-label="Settings" onclick={() => (showSettings = !showSettings)}
-      >⚙</button
-    >
+    <button class="icon" aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
+      ⚙
+    </button>
   </div>
 
   {#if showSettings}
